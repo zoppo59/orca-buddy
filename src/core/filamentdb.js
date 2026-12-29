@@ -1,5 +1,5 @@
 'use strict';
-// Ulrichs Filamentdatenbank: Farbe, Name, Hersteller, Sorte, Stand, Bestand (Ampel), Sterne, Notiz.
+// Filamentdatenbank: Farbe, Name, Hersteller, Sorte, Stand, Bestand (Ampel), Sterne, Notiz.
 // Messwerte (Düse, Fluss, PA …) kommen immer aus Orca. Orca ist maßgeblich.
 const fs = require('node:fs');
 const path = require('node:path');

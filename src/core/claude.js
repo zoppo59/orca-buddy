@@ -1,5 +1,5 @@
 'use strict';
-// Zwei Wege zu Claude: über das installierte Claude Code (Ulrichs Abo) oder über einen eigenen API-Schlüssel.
+// Zwei Wege zu Claude: über das installierte Claude Code (Claude-Abo) oder über einen eigenen API-Schlüssel.
 const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
