@@ -1,0 +1,29 @@
+name: Windows-Programm bauen
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  bauen:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Orca-Buddy-Setup
+          path: dist/Orca-Buddy-Setup-*.exe
+          if-no-files-found: error
+      - if: startsWith(github.ref, 'refs/tags/')
+        run: gh release create "$env:GITHUB_REF_NAME" (Get-Item dist/Orca-Buddy-Setup-*.exe).FullName --title "Orca-Buddy $env:GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

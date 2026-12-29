@@ -1,0 +1,46 @@
+{
+  "name": "orca-buddy",
+  "productName": "Orca-Buddy",
+  "version": "0.1.0",
+  "description": "Verwaltet OrcaSlicer-Profile, Filamentdatenbank und Projekteinstellungen, mit Claude im Gespräch",
+  "main": "src/main.js",
+  "author": "zoppo59",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "de.zoppo59.orcabuddy",
+    "files": [
+      "src/**",
+      "data/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": [
+        "de_DE"
+      ],
+      "language": "1031",
+      "artifactName": "Orca-Buddy-Setup-${version}.exe"
+    }
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}
