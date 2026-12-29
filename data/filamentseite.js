@@ -15,7 +15,7 @@ cards.forEach(function(c){paint(c);
  c.querySelector('.amp').addEventListener('click',function(){var st=get(c);state[c.dataset.key]={a:NEXT[st.a||''],s:st.s||0};persist();paint(c);applyFilter();if(cur==='amp')sortBy(cur,true);});
  c.querySelectorAll('.star').forEach(function(b){b.addEventListener('click',function(){var st=get(c),n=+b.dataset.n;state[c.dataset.key]={a:st.a||'',s:(st.s===n?0:n)};persist();paint(c);if(cur==='s')sortBy(cur,true);});});
 });
-var secs=[document.getElementById('pla'),document.getElementById('petg')], sorted=document.getElementById('sorted'), sgrid=sorted.querySelector('.grid'),
+var secs=[].slice.call(document.querySelectorAll('section[data-typ]')), sorted=document.getElementById('sorted'), sgrid=sorted.querySelector('.grid'),
  stitle=document.getElementById('stitle'), home={}, cur=null, dir=1;
 cards.forEach(function(c){home[c.dataset.order]=c.parentNode;});
 var AMPRANK={g:0,y:1,r:2,'':3};

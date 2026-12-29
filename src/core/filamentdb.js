@@ -4,8 +4,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { writeAtomic } = require('./orca');
+const { ableiten } = require('./ableiten');
 
-const HTML = 'Filamentprofile K2.html'; const STOCK = 'filamentbestand.json'; const DATA = 'orca-buddy-filamente.json';
+const HTML_K2 = 'Filamentprofile K2.html'; const HTML_NEU = 'Filamentprofile.html'; const STOCK = 'filamentbestand.json'; const DATA = 'orca-buddy-filamente.json';
 const FIELDS = ['farbe', 'name', 'hersteller', 'sorte', 'stand', 'bestand', 'sterne', 'notiz'];
 const h = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 const un = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&');
@@ -34,28 +35,36 @@ function stock(target, p) {
 const mtime = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
 
 class FilamentDb {
-  constructor(dir, store, dataDir) { this.dir = dir; this.store = store; this.assets = dataDir; }
+  constructor(dir, store, dataDir) { this.dir = dir; this.store = store; this.assets = dataDir; this.html = fs.existsSync(path.join(dir, HTML_K2)) ? HTML_K2 : HTML_NEU; }
   p(f) { return path.join(this.dir, f); }
 
   load() {
     this.items = {}; this.source = 'leer';
     const data = this.p(DATA);
     if (fs.existsSync(data)) { this.items = JSON.parse(fs.readFileSync(data, 'utf8')).filamente || {}; this.source = DATA; }
-    else if (fs.existsSync(this.p(HTML))) { this.items = readHtml(fs.readFileSync(this.p(HTML), 'utf8')); this.source = HTML; }
+    else if (fs.existsSync(this.p(this.html))) { this.items = readHtml(fs.readFileSync(this.p(this.html), 'utf8')); this.source = this.html; }
     // Klicks aus der HTML-Seite („Sichern“) übernehmen, wenn sie neuer sind
     if (mtime(this.p(STOCK)) > mtime(data) + 1000) {
       try { stock(this.items, JSON.parse(fs.readFileSync(this.p(STOCK), 'utf8')).profiles); } catch { this.store.warnings.push(`${STOCK} ist nicht lesbar`); }
     }
-    this.seen = [HTML, STOCK, DATA].map((f) => mtime(this.p(f)));
+    this.seen = [this.html, STOCK, DATA].map((f) => mtime(this.p(f)));
     return this;
   }
 
   note(name) {
-    const d = { farbe: '', name, hersteller: name.split(' ')[0], sorte: name.split('@')[0].trim(), stand: '–', bestand: '', sterne: 0, notiz: '' };
+    const d = { stand: '–', bestand: '', sterne: 0, notiz: '', ...this.guess(name) };
+    if (this.items[name]) d.farbe = ''; // geprüfter Eintrag ohne Farbe bleibt ohne Farbe
     const n = this.items[name] || {};
     for (const f of FIELDS) if (n[f] !== undefined && n[f] !== '') d[f] = n[f];
     return d;
   }
+
+  // Vorschlag aus dem Orca-Profil für alles, was noch niemand eingetragen hat
+  guess(name) {
+    const v = this.store.own.filament.has(name) ? this.store.resolve('filament', name).values : {}; const one = (k) => String([].concat(v[k]?.value ?? '')[0] ?? '');
+    return ableiten(name, { hersteller: one('filament_vendor'), farbe: one('default_filament_colour'), typ: one('filament_type') });
+  }
+  missing() { return [...this.store.own.filament.keys()].filter((n) => !this.items[n]); }
 
   row(name) {
     const r = this.store.resolve('filament', name);
@@ -85,12 +94,14 @@ class FilamentDb {
     }
     this.items[name] = { ...cur };
   }
+  // Startassistent: geprüfte Vorschläge übernehmen, vorhandene Einträge bleiben unberührt
+  adopt(rows) { for (const { key, ...patch } of rows) if (this.store.own.filament.has(key) && !this.items[key]) this.update(key, patch); }
   forget(name) { if (this.store.own.filament.has(name)) throw new Error('Das Profil gibt es noch in Orca'); delete this.items[name]; }
   rename(from, to) { if (this.items[from]) this.items[to] = { ...this.items[from], stand: 'in Arbeit' }; }
 
   // backup: Sicherung anlegen (abschaltbar für schnelle Klicks auf Ampel und Sterne)
   save(note = 'Filamentdatenbank geändert') {
-    const files = [HTML, STOCK, DATA].map((f) => this.p(f));
+    const files = [this.html, STOCK, DATA].map((f) => this.p(f));
     if (this.seen && files.some((f, i) => mtime(f) !== this.seen[i])) {
       const mine = this.items; this.load();
       for (const [k, v] of Object.entries(mine)) this.items[k] = v;
@@ -150,9 +161,11 @@ class FilamentDb {
 </article>`;
     };
     const cards = rows.map((r, i) => [r, card(r, i)]);
-    const petg = cards.filter(([r]) => r.typ === 'PETG'); const pla = cards.filter(([r]) => r.typ !== 'PETG');
+    const rank = (t) => ({ PLA: 0, PETG: 1 }[t] ?? 2); const types = [...new Set(rows.map((r) => r.typ))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    const k2 = this.html === HTML_K2; const active = this.store.printers().find((p) => p.name === this.store.conf.machine);
+    const title = k2 ? 'Filamentprofile K2' : 'Filamentprofile'; const sub = k2 ? 'Creality K2 · Düse 0,4 mm · texturierte PEI-Platte · ' : active ? `${h(active.model)} · Düse ${active.nozzle.replace('.', ',')} mm · ` : '';
     const btn = (attr, v, t) => `<button type="button" class="btn" data-${attr}="${h(v)}">${t}</button>`;
-    const vendors = [...new Set(rows.map((r) => r.hersteller))].sort((a, b) => a.localeCompare(b, 'de')).map((v) => btn('vendor-filter', v, h(v))).join('');
+    const vendors = [...new Set(rows.map((r) => r.hersteller).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de')).map((v) => btn('vendor-filter', v, h(v))).join('');
     const sort = [['sorte', 'Sorte'], ['vendor', 'Hersteller'], ['t', 'Düse'], ['flow', 'Fluss'], ['pa', 'PA'], ['vol', 'Volumen'], ['s', '★ Sterne'], ['amp', '● Ampel']]
       .map(([k, t]) => `<button type="button" class="btn" data-sort="${k}" title="Klick: sortieren · noch einmal: Richtung umdrehen · Rechtsklick: Sortierung aus">${t}<span class="dir"></span></button>`).join('');
     const table = rows.map((r) => `<tr><td>${r.farbe ? `<span class="sw s" style="--c:${h(r.farbe)}"></span>` : '<span class="sw s unk">?</span>'}${h(r.name)}</td><td>${h(r.typ)}</td><td>${val(r.w.t, ' °C', 0)}</td><td>${val(r.w.flow)}</td><td>${val(r.w.pa)}</td><td>${val(r.w.b1, '', 0)} / ${val(r.w.b, ' °C', 0)}</td><td>${val(r.w.vol, ' mm³/s')}</td></tr>`).join('\n');
@@ -160,29 +173,28 @@ class FilamentDb {
     const css = fs.readFileSync(path.join(this.assets, 'filamentseite.css'), 'utf8'); const js = fs.readFileSync(path.join(this.assets, 'filamentseite.js'), 'utf8');
     const now = new Date().toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     return `<!doctype html><html lang="de"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Filamentprofile K2</title><style>${css}.notiz{margin:4px 0;font-size:13px;color:var(--mute);white-space:pre-line}</style></head>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${css}.notiz{margin:4px 0;font-size:13px;color:var(--mute);white-space:pre-line}</style></head>
 <body><div class="wrap">
-<h1>Filamentprofile K2</h1>
-<p class="sub">Creality K2 · Düse 0,4 mm · texturierte PEI-Platte · ${rows.length} Profile, direkt aus OrcaSlicer gelesen · erzeugt am ${now}</p>
+<h1>${title}</h1>
+<p class="sub">${sub}${rows.length} Profile, direkt aus OrcaSlicer gelesen · erzeugt am ${now}</p>
 <div class="legend"><span><span class="v own">fett</span> = eigener Wert im Profil</span><span><span class="v tpl">grau</span> = aus der Vorlage geerbt</span><span><span class="v drv">kursiv</span> = Druckervorgabe</span>
 <span><i style="background:var(--g)"></i>vorhanden <i style="background:var(--y);margin-left:6px"></i>geht zur Neige <i style="background:var(--r);margin-left:6px"></i>leer – Klick auf den Punkt schaltet weiter</span>
 <span>Sterne und Ampel merkt sich der Browser; „Sichern“ fragt, wohin (Ziel: _assets/filamentbestand.json), danach wird jede Änderung dorthin mitgesichert und von Orca-Buddy übernommen</span></div>
 <div class="bar-tools">
  <div class="row"><span>Sortieren</span>${sort}<button type="button" class="btn" id="reset">Zurücksetzen</button></div>
- <div class="row"><span>Sorte</span><button type="button" class="btn on" data-type-filter="all">Alle</button><button type="button" class="btn" data-type-filter="PLA"><i style="background:var(--pla)"></i>PLA</button><button type="button" class="btn" data-type-filter="PETG"><i style="background:var(--petg)"></i>PETG</button></div>
+ <div class="row"><span>Sorte</span><button type="button" class="btn on" data-type-filter="all">Alle</button>${types.map((t) => btn('type-filter', t, `<i style="background:var(--${t === 'PETG' ? 'petg' : 'pla'})"></i>${h(t)}`)).join('')}</div>
  <div class="row"><span>Hersteller</span><button type="button" class="btn on" data-vendor-filter="all">Alle</button>${vendors}</div>
  <div class="row"><span>Bestand</span><button type="button" class="btn on" data-filter="all">Alle</button><button type="button" class="btn" data-filter="g"><i style="background:var(--g)"></i>vorhanden</button><button type="button" class="btn" data-filter="y"><i style="background:var(--y)"></i>geht zur Neige</button><button type="button" class="btn" data-filter="r"><i style="background:var(--r)"></i>leer</button>
   <span class="savest" id="savest"></span><button type="button" class="btn save" id="save" title="Sterne und Ampel in filamentbestand.json im Ordner _assets sichern">Sichern</button><button type="button" class="btn" id="load" title="filamentbestand.json einlesen">Laden</button><input type="file" id="loadfile" accept=".json,application/json" hidden></div>
 </div>
-<section id="pla"><h2><span class="dot"></span>PLA (${pla.length})</h2><div class="grid">${pla.map((c) => c[1]).join('')}</div></section>
-<section id="petg" class="petg"><h2><span class="dot"></span>PETG (${petg.length})</h2><div class="grid">${petg.map((c) => c[1]).join('')}</div></section>
+${types.map((t) => { const l = cards.filter(([r]) => r.typ === t); return `<section data-typ="${h(t)}"${t === 'PETG' ? ' class="petg"' : ''}><h2><span class="dot"></span>${h(t)} (${l.length})</h2><div class="grid">${l.map((c) => c[1]).join('')}</div></section>`; }).join('\n')}
 <section id="sorted" class="hidden"><h2 id="stitle">Sortiert</h2><div class="grid"></div></section>
 <section id="vergleich"><h2><span class="dot"></span>Vergleich</h2><div class="tbl"><table>
 <thead><tr><th>Filament</th><th>Typ</th><th>Düse</th><th>Fluss</th><th>PA</th><th>Bett 1. / weitere</th><th>Volumen</th></tr></thead>
 <tbody>${table}</tbody></table></div></section>
-<footer>Orca ist maßgeblich. Diese Seite wird von <b>Orca-Buddy</b> gepflegt und bei jeder Änderung neu erzeugt. Herleitung der Werte: „Übersicht – Druckparameter aller Filamente K2 (OrcaSlicer)“ im Vault.</footer>
+<footer>Orca ist maßgeblich. Diese Seite wird von <b>Orca-Buddy</b> gepflegt und bei jeder Änderung neu erzeugt.${k2 ? ' Herleitung der Werte: „Übersicht – Druckparameter aller Filamente K2 (OrcaSlicer)“ im Vault.' : ''}</footer>
 </div><div class="toast" id="toast" role="status"></div>
 <script>var DEFAULTS=${defaults};${js}</script></body></html>`;
   }
 }
-module.exports = { FilamentDb, readHtml, HTML, STOCK, DATA };
+module.exports = { FilamentDb, readHtml, HTML_K2, HTML_NEU, STOCK, DATA };

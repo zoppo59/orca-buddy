@@ -13,7 +13,7 @@ Windows-App, die alle OrcaSlicer-Profile, die eigene Filamentdatenbank und die E
 ## Einrichten
 
 1. `Orca-Buddy-Setup-….exe` starten. Windows warnt vor einem unbekannten Herausgeber, weil die App nicht signiert ist (ein Zertifikat kostet Geld): „Weitere Informationen“, dann „Trotzdem ausführen“.
-2. Auf der Übersicht den Ordner der Filamentdatenbank wählen.
+2. Auf der Übersicht „Aus meinen Profilen aufbauen“ wählen: Orca-Buddy schlägt aus den gespeicherten Filamentprofilen Name, Hersteller, Sorte und Farbe vor. Wer schon eine Datenbank hat, wählt „Vorhandene verbinden“.
 3. Für das Gespräch mit Claude in den Einstellungen Claude Code (Claude-Abo) oder einen API-Schlüssel wählen. Lehnt Claude Opus 5.6 eine Anfrage ab, übernimmt beim API-Schlüssel automatisch ein anderes Claude-Modell.
 
 ## Gut zu wissen

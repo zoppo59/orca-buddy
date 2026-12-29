@@ -5,7 +5,7 @@ const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const { OrcaStore, writeAtomic } = require('./core/orca');
-const { FilamentDb, HTML } = require('./core/filamentdb');
+const { FilamentDb, HTML_K2, HTML_NEU, DATA: DB_FILE } = require('./core/filamentdb');
 const { Project } = require('./core/project');
 const { runTool } = require('./core/tools');
 const { ApiChat, CodeChat, findClaude } = require('./core/claude');
@@ -32,7 +32,8 @@ function reload() {
   try { store = new OrcaStore({ dir: cfg.orcaDir, backupDir: path.join(app.getPath('userData'), 'Sicherungen'), schema }).load(); } catch (e) {
     loadError = `Die Orca-Daten unter „${cfg.orcaDir}“ lassen sich nicht lesen: ${e.message}`; return;
   }
-  if (cfg.dbDir) try { db = new FilamentDb(cfg.dbDir, store, DATA).load(); } catch (e) { store.warnings.push(`Filamentdatenbank: ${e.message}`); }
+  if (cfg.dbDir && !fs.existsSync(cfg.dbDir)) store.warnings.push(`Der Ordner deiner Filamentdatenbank ist nicht erreichbar: ${cfg.dbDir}`);
+  else if (cfg.dbDir) try { db = new FilamentDb(cfg.dbDir, store, DATA).load(); } catch (e) { store.warnings.push(`Filamentdatenbank: ${e.message}`); }
   const names = store.printers().map((p) => p.name);
   if (!names.includes(cfg.printer)) cfg.printer = names.includes(store.conf.machine) ? store.conf.machine : names[0] || '';
 }
@@ -56,6 +57,9 @@ async function orcaExe() {
 }
 const must = () => { if (!store) throw new Error(loadError || 'Orca-Daten sind nicht geladen'); return store; };
 const mustDb = () => { if (!db) throw new Error('Wähle zuerst den Ordner deiner Filamentdatenbank'); return db; };
+const hasDb = (dir) => [HTML_K2, HTML_NEU, DB_FILE].some((f) => fs.existsSync(path.join(dir, f)));
+let newDbDir = '';
+const defaultDbDir = () => newDbDir || path.join(app.getPath('documents'), 'Orca-Buddy');
 const send = (m) => { if (win && !win.isDestroyed()) win.webContents.send('ob-event', m); };
 const toolCtx = () => ({ store: must(), db, project, schema, printer: cfg.printer, propose: (p) => send({ type: 'proposal', proposal: p }) });
 const resetChat = () => { abort?.abort(); chat?.close(); chat = null; };
@@ -87,15 +91,28 @@ const api = {
   filaments: () => mustDb().list(),
   filamentUpdate: (name, patch) => { mustDb().update(name, patch); db.save(`Filamentdatenbank: ${name}`); },
   filamentForget: (name) => { mustDb().forget(name); db.save(`Eintrag entfernt: ${name}`); },
-  openHtml: async () => { const e = await shell.openPath(path.join(mustDb().dir, HTML)); if (e) throw new Error(e); },
+  openHtml: async () => { const e = await shell.openPath(path.join(mustDb().dir, db.html)); if (e) throw new Error(e); },
   async pickDbDir() {
-    const r = await dialog.showOpenDialog(win, { title: `Ordner mit „${HTML}“ wählen`, properties: ['openDirectory'], defaultPath: cfg.dbDir });
+    const r = await dialog.showOpenDialog(win, { title: 'Ordner deiner vorhandenen Filamentdatenbank wählen', properties: ['openDirectory'], defaultPath: cfg.dbDir });
     if (r.canceled) return false;
-    if (!fs.existsSync(path.join(r.filePaths[0], HTML))) {
-      const q = await dialog.showMessageBox(win, { type: 'question', buttons: ['Abbrechen', 'Hier neu anlegen'], defaultId: 0, cancelId: 0, message: `In diesem Ordner liegt keine „${HTML}“.`, detail: 'Soll Orca-Buddy die Filamentdatenbank hier neu beginnen?' });
-      if (q.response !== 1) return false;
-    }
+    if (!hasDb(r.filePaths[0])) throw new Error('In diesem Ordner liegt keine Filamentdatenbank. Mit „Aus meinen Profilen aufbauen“ legst du eine neue an.');
     cfg.dbDir = r.filePaths[0]; saveCfg(); reload(); return true;
+  },
+  // Startassistent: erst nur Vorschläge, geschrieben wird mit dbCreate
+  dbDraft: () => { const d = db || new FilamentDb(defaultDbDir(), must(), DATA); d.items ||= {}; return { neu: !db, dir: d.dir, rows: d.missing().map((n) => d.row(n)) }; },
+  async pickNewDbDir() {
+    const r = await dialog.showOpenDialog(win, { title: 'Wo soll die Filamentdatenbank liegen?', properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('documents') });
+    if (r.canceled) return '';
+    if (hasDb(r.filePaths[0])) throw new Error('Dort liegt schon eine Filamentdatenbank. Verbinde sie über „Vorhandene verbinden“.');
+    newDbDir = r.filePaths[0]; return newDbDir;
+  },
+  dbCreate(rows) {
+    if (db) { db.adopt(rows); db.save('Filamentdatenbank ergänzt'); return db.dir; }
+    const dir = newDbDir || defaultDbDir();
+    if (hasDb(dir)) throw new Error(`In „${dir}“ liegt schon eine Filamentdatenbank. Verbinde sie über „Vorhandene verbinden“.`);
+    fs.mkdirSync(dir, { recursive: true });
+    const d = new FilamentDb(dir, must(), DATA).load(); d.adopt(rows); d.save('Filamentdatenbank aus Profilen aufgebaut');
+    db = d; cfg.dbDir = dir; saveCfg(); return dir;
   },
   async pickOrcaDir() {
     const r = await dialog.showOpenDialog(win, { title: 'Orca-Datenordner (enthält OrcaSlicer.conf)', properties: ['openDirectory', 'showHiddenFiles'], defaultPath: cfg.orcaDir });

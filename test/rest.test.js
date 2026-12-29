@@ -1,7 +1,8 @@
 'use strict';
 const test = require('node:test'); const assert = require('node:assert/strict'); const fs = require('node:fs'); const path = require('node:path');
-const { welt, dreimf, schema } = require('./helfer'); const { OrcaStore } = require('../src/core/orca'); const { FilamentDb, HTML, STOCK } = require('../src/core/filamentdb');
+const { welt, dreimf, schema } = require('./helfer'); const { OrcaStore } = require('../src/core/orca'); const { FilamentDb, HTML_NEU: HTML, STOCK } = require('../src/core/filamentdb');
 const { Project } = require('../src/core/project'); const { runTool, TOOLS } = require('../src/core/tools'); const { ApiChat, startMcp } = require('../src/core/claude');
+const { ableiten } = require('../src/core/ableiten');
 const DATA = path.join(__dirname, '..', 'data');
 
 test('Filamentdatenbank: speichern, wieder aus HTML lesen, Klicks übernehmen', (t) => {
@@ -52,4 +53,20 @@ test('API-Gespräch: Werkzeugrunde und Rücksetzen nach Fehler', async () => {
   const chat = new ApiChat({ apiKey: 'x', model: 'm', client, run: () => ({ ok: 1 }) });
   await chat.send('hallo', () => {}); assert.equal(chat.messages.length, 4); assert.equal(gesehen[1][2].content[0].tool_use_id, 'a');
   await assert.rejects(chat.send('nochmal', () => {}), /abgelehnt/); assert.equal(chat.messages.length, 4);
+});
+test('leitet Hersteller, Sorte und Farbe aus Profilnamen ab', () => {
+  const a = (n, o) => { const r = ableiten(n, o); return [r.name, r.hersteller, r.sorte, r.farbe]; };
+  assert.deepEqual(a('SUNLU PLA+ 2.0 @K2 - schwarz'), ['Sunlu PLA+ 2.0 Schwarz', 'Sunlu', 'PLA+ 2.0', '#1D1D1F']);
+  assert.deepEqual(a('Hyper PLA @K2 rot', { hersteller: 'Creality' }), ['Creality Hyper PLA Rot', 'Creality', 'Hyper PLA', '#C62828']);
+  assert.deepEqual(a('eSUN PLA+ @BBL X1C 0.4 nozzle - mustard green'), ['eSun PLA+ Mustard Green', 'eSun', 'PLA+', '#A8962B']);
+  assert.deepEqual(a('Bambu PETG Basic light blue'), ['Bambu Lab PETG Basic Light Blue', 'Bambu Lab', 'PETG Basic', '#1E5FBF']);
+  assert.deepEqual(a('PLA', { hersteller: 'Generic' }), ['PLA', '', 'PLA', '']); assert.equal(a('X @Y', { farbe: '#aabbcc' })[3], '#AABBCC');
+});
+test('baut die Datenbank aus Profilen auf und lässt vorhandene Einträge in Ruhe', (t) => {
+  const w = welt(); t.after(w.end); const s = new OrcaStore(w).load(); const db = new FilamentDb(w.db, s, DATA).load();
+  assert.deepEqual(db.missing(), ['Mein PLA']);
+  db.adopt([{ key: 'Mein PLA', name: 'Rot', hersteller: 'A', sorte: 'PLA', farbe: '#CC0000', bestand: 'g' }, { key: 'gibts nicht', name: 'x' }]); assert.deepEqual(db.missing(), []);
+  db.adopt([{ key: 'Mein PLA', name: 'Anders' }]); db.save();
+  const r = new FilamentDb(w.db, s, DATA).load(); assert.deepEqual(r.list().map((x) => [x.name, x.bestand]), [['Rot', 'g']]);
+  assert.match(fs.readFileSync(path.join(w.db, HTML), 'utf8'), /<h1>Filamentprofile<\/h1>[\s\S]*data-typ="PLA"/);
 });

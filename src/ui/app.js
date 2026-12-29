@@ -175,7 +175,7 @@ async function profileEditor(kind, name) {
   p.user ? null : el('p', { class: 'note' }, 'Vorlagen von Orca sind schreibgeschützt. Lege ein eigenes Profil daraus an, um Werte zu ändern.'), editor(src)];
 }
 function createDlg(kind, from, copy) {
-  const i = el('input', { value: copy ? `${from} - Kopie` : from.replace(/@.*$/, '').trim() + (kind === 'filament' ? ' @K2 - ' : ' – eigenes'), 'aria-label': 'Name' });
+  const i = el('input', { value: copy ? `${from} - Kopie` : from.replace(/@.*$/, '').trim() + (kind === 'filament' ? ' - ' : ' – eigenes'), 'aria-label': 'Name' });
   modal(copy ? 'Profil kopieren' : 'Eigenes Profil anlegen', [el('p', { class: 'mute' }, `Grundlage: ${from}`), el('label', {}, 'Name des neuen Profils', i)], [['Abbrechen'], ['Anlegen', async () => {
     const n = i.value.trim(); await call('create', kind, n, from); S.sel[kind] = n; await refresh(); toast(`„${n}“ ist angelegt. Orca kennt es nach dem nächsten Start.`);
   }, true]]);
@@ -212,15 +212,17 @@ async function filamentDetail(name) {
 }
 const RENDER = {
   async start() {
-    const s = S.state; const c = s.counts || {}; const notes = [...(s.warnings || [])]; let low = [];
+    const s = S.state; const c = s.counts || {}; const notes = [...(s.warnings || [])]; let low = []; let offen = 0;
     if (s.orcaVersion && s.orcaVersion.split('.').slice(0, 2).join('.') !== s.schemaVersion.split('.').slice(0, 2).join('.')) notes.push(`Orca-Buddy kennt die Einstellungen von Orca ${s.schemaVersion}, bei dir läuft ${s.orcaVersion}. Neue Einstellungen fehlen eventuell.`);
     if (s.db) {
-      const f = await call('filaments'); low = f.filter((r) => r.bestand === 'y' || r.bestand === 'r');
+      const f = await call('filaments'); offen = (await call('dbDraft')).rows.length; low = f.filter((r) => r.bestand === 'y' || r.bestand === 'r');
       for (const r of f.filter((x) => !x.inOrca)) notes.push(`„${r.name}“ steht in deiner Filamentdatenbank, das Profil „${r.key}“ gibt es in Orca aber nicht.`);
     }
     return [head('Übersicht', `OrcaSlicer ${s.orcaVersion} · ${c.filament} Filamente, ${c.process} Druckprofile und ${c.machine} Drucker angelegt`, el('button', { onclick: act(async () => { await call('reload'); await refresh(); toast('Neu eingelesen'); }) }, 'Neu einlesen'), el('button', { onclick: act(() => call('orcaStart')) }, 'Orca starten')),
       notes.map((n) => el('p', { class: 'note' }, n)),
-      s.db ? null : el('div', { class: 'card', style: { marginBottom: '16px' } }, el('h3', {}, 'Filamentdatenbank verbinden'), el('div', {}, 'Wähle den Ordner, in dem deine „Filamentprofile K2.html“ liegt. Farben, Sterne, Bestand und Stand werden übernommen.'), el('div', {}, el('button', { class: 'pri', onclick: act(async () => { if (await call('pickDbDir')) await refresh(); }) }, 'Ordner wählen'))),
+      s.db ? null : el('div', { class: 'card', style: { marginBottom: '16px' } }, el('h3', {}, 'Deine Filamentdatenbank'), el('div', {}, c.filament ? `Orca-Buddy kann sie aus deinen ${c.filament} gespeicherten Filamentprofilen aufbauen. Name, Hersteller, Sorte und Farbe schlägt es vor, du prüfst sie vor dem Anlegen.` : 'Du hast in Orca noch kein eigenes Filamentprofil. Lege zuerst eines aus einer Vorlage an, dann entsteht daraus deine Datenbank.'),
+        el('div', { class: 'row' }, c.filament ? el('button', { class: 'pri', onclick: () => go('aufbau') }, 'Aus meinen Profilen aufbauen') : el('button', { class: 'pri', onclick: () => { S.vorlagen = true; go('filament'); } }, 'Erstes Filament anlegen'), el('button', { onclick: act(async () => { if (await call('pickDbDir')) await refresh(); }) }, 'Vorhandene verbinden'))),
+      offen ? el('p', { class: 'note' }, offen === 1 ? 'Ein Filamentprofil hat noch keinen Eintrag in deiner Datenbank. ' : `${offen} Filamentprofile haben noch keinen Eintrag in deiner Datenbank. `, el('button', { class: 'link', onclick: () => go('aufbau') }, 'Jetzt ergänzen')) : null,
       low.length ? [el('div', { class: 'grp' }, 'Geht zur Neige oder ist leer'), el('div', { class: 'grid' }, low.map((r) => el('div', { class: 'card' }, el('div', { class: 'row' }, swatch(r), el('button', { class: 't grow', onclick: () => { S.sel.filament = r.inOrca ? r.key : null; go('filament'); } }, r.name)), el('div', {}, amp(r)))))] : null,
       el('div', { class: 'grp' }, 'Weiter mit'), el('div', { class: 'row' }, el('button', { onclick: () => go('process') }, 'Druckprofil einstellen'), el('button', { onclick: () => go('project') }, 'Projekt und Objekte einstellen'), el('button', { onclick: () => go('filament') }, 'Filamente ansehen'))];
   },
@@ -240,6 +242,21 @@ const RENDER = {
       el('div', { class: 'row', style: { marginBottom: '14px' } }, el('input', { type: 'search', class: 'grow', placeholder: 'Name, Sorte, PLA, PETG …', 'aria-label': 'Filament suchen', value: S.listFind, oninput: (e) => { S.listFind = e.target.value; paint(); } }),
         el('select', { 'aria-label': 'Bestand', onchange: (e) => { S.stock = e.target.value; paint(); } }, [['all', 'Jeder Bestand'], ['g', 'vorhanden'], ['y', 'geht zur Neige'], ['r', 'leer'], ['', 'nicht notiert']].map(([v, t]) => el('option', { value: v, selected: v === S.stock }, t))),
         el('select', { 'aria-label': 'Sortierung', onchange: (e) => { S.sort = e.target.value; paint(); } }, Object.entries(SORT).map(([v, t]) => el('option', { value: v, selected: v === S.sort }, `Sortiert: ${t[0]}`)))), grid];
+  },
+  async aufbau() {
+    const d = await call('dbDraft'); const rows = d.rows; const de = (x) => String(x?.v ?? '').replace('.', ',') || '–';
+    if (!rows.length) return [head('Filamentdatenbank', 'Alle Filamentprofile haben schon einen Eintrag.'), el('button', { onclick: () => go('filament') }, 'Filamente ansehen')];
+    const dir = el('code', {}, d.dir); const vendors = [...new Set(rows.map((r) => r.hersteller).filter(Boolean))];
+    const inp = (r, k, w) => el('input', { value: r[k], 'aria-label': `${k} von ${r.key}`, list: k === 'hersteller' ? 'hersteller-liste' : null, style: { width: w }, onchange: (e) => { r[k] = e.target.value.trim(); } });
+    const farbe = (r) => { const b = el('div', { class: 'row', style: { flexWrap: 'nowrap' } }); const paint = () => b.replaceChildren(el('input', { type: 'color', class: r.farbe ? '' : 'leer', value: r.farbe || '#888888', 'aria-label': `Farbe von ${r.key}`, onchange: (e) => { r.farbe = e.target.value; paint(); } }), r.farbe ? '' : el('span', { class: 'small mute' }, 'wählen')); paint(); return b; };
+    const amp2 = (r) => { const b = el('button', { class: 'amp', onclick: () => { r.bestand = AMP_NEXT[r.bestand]; paint(); } }); const paint = () => b.replaceChildren(el('span', { class: `dot ${r.bestand}` }), AMP[r.bestand]); paint(); return b; };
+    const ohne = rows.filter((r) => !r.farbe).length; const ohneH = rows.filter((r) => !r.hersteller).length;
+    const fertig = act(async () => { const p = await call('dbCreate', rows.map(({ key, name, hersteller, sorte, farbe, bestand }) => ({ key, name, hersteller, sorte, farbe, bestand }))); S.state = await call('state'); await go('filament'); toast(d.neu ? `Datenbank angelegt: ${p}` : 'Einträge ergänzt'); });
+    return [head(d.neu ? 'Filamentdatenbank aufbauen' : 'Filamente ergänzen', `Diese Vorschläge stammen aus deinen Profilnamen und Orca-Werten. Prüfe sie, vor allem die Farben: Sie sind aus Farbwörtern wie „rot“ oder „midnight“ geraten.${ohne ? ` Bei ${ohne} fehlt die Farbe.` : ''}${ohneH ? ` Bei ${ohneH} fehlt der Hersteller.` : ''} Alles lässt sich später ändern.`, el('button', { class: 'pri', onclick: fertig }, d.neu ? `${rows.length} Filamente anlegen` : 'Übernehmen')),
+      d.neu ? el('div', { class: 'row', style: { marginBottom: '10px' } }, 'Ablage: ', dir, el('button', { onclick: act(async () => { const p = await call('pickNewDbDir'); if (p) dir.textContent = p; }) }, 'Ändern')) : null,
+      el('datalist', { id: 'hersteller-liste' }, vendors.map((v) => el('option', { value: v }))),
+      el('table', { class: 'aufbau' }, el('tr', {}, ['Farbe', 'Name', 'Hersteller', 'Sorte', 'Bestand', 'Düse · Fluss'].map((t) => el('th', {}, t))),
+        rows.map((r) => el('tr', {}, el('td', {}, farbe(r)), el('td', {}, inp(r, 'name', '100%'), el('div', {}, el('code', {}, r.key))), el('td', {}, inp(r, 'hersteller', '110px')), el('td', {}, inp(r, 'sorte', '120px')), el('td', {}, amp2(r)), el('td', { class: 'small mute', style: { whiteSpace: 'nowrap' } }, `${de(r.w.t)} °C · ${de(r.w.flow)}`))))];
   },
   process: () => profiles('process', 'Druckprofile', 'Schichten, Wände, Füllung, Stützen und Geschwindigkeit. In Orca heißt das „Prozess“.'),
   machine: () => profiles('machine', 'Drucker & Düsen', 'In Orca ist jede Düsengröße ein eigenes Druckerprofil. Hier sind sie nach Modell und Düse geordnet.'),
@@ -287,7 +304,7 @@ const addLog = (n) => { const l = $('#log'); const end = l.scrollHeight - l.scro
 async function sendChat(t) {
   busy = true; $('#send').textContent = 'Anhalten'; document.querySelector('.ideas')?.remove();
   addLog(el('div', { class: 'msg me' }, t)); newLive(); $('#log').scrollTop = $('#log').scrollHeight;
-  const where = S.view === 'project' ? `Projekt & Objekte${S.object ? `, Objekt ${S.object}` : ''}` : `${VIEWS[S.view]}${S.sel[S.view] ? `, Profil „${S.sel[S.view]}“` : ''}`;
+  const where = S.view === 'project' ? `Projekt & Objekte${S.object ? `, Objekt ${S.object}` : ''}` : `${VIEWS[S.view] || 'Filamentdatenbank aufbauen'}${S.sel[S.view] ? `, Profil „${S.sel[S.view]}“` : ''}`;
   try { await call('chatSend', `[In der App offen: ${where}. Gewählter Drucker: ${S.state.printer}]\n\n${t}`); } catch (e) { addLog(el('div', { class: 'msg err' }, e.message)); }
   live.busy.remove(); if (!live.text) live.node.remove(); live = null; busy = false; $('#send').textContent = 'Senden';
 }
