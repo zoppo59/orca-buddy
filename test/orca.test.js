@@ -51,3 +51,8 @@ test('legt an, löscht und holt zurück', (t) => {
   assert.equal(read(w, 'filament', 'Mein PLA.json'), vor); assert.match(read(w, 'filament', 'Mein PLA.info'), /^sync_info = update$/m);
   assert.throws(() => s.restore('../x'), /Ungültig/);
 });
+
+test('In Orca eingerichtete Drucker erscheinen auch ohne eigenes Profil, nur mit ihren Düsen', (t) => {
+  const w = welt(); t.after(w.end); const f = path.join(w.dir, 'OrcaSlicer.conf'); const lade = (models) => { fs.writeFileSync(f, JSON.stringify({ app: { version: '2.5.5' }, presets: { machine: '' }, models })); return new OrcaStore(w).load().printers().map((p) => p.name); };
+  assert.deepEqual(lade([]), []); assert.deepEqual(lade([{ vendor: 'Test', model: 'Drucker', nozzle_diameter: '0.6' }]), ['Drucker 0.6']); assert.deepEqual(lade([{ vendor: 'Test', model: 'Drucker', nozzle_diameter: '"0.4";"0.6"' }]).length, 2);
+});

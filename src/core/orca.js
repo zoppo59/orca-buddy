@@ -23,10 +23,12 @@ function writeAtomic(file, data) {
 }
 
 function readConf(dir) {
-  // In der Datei stehen auch Zugangscodes. Nur die drei benötigten Angaben verlassen diese Funktion.
+  // In der Datei stehen auch Zugangscodes. Nur die vier benötigten Angaben verlassen diese Funktion.
   const t = fs.readFileSync(path.join(dir, 'OrcaSlicer.conf'), 'utf8');
   const j = JSON.parse(t.slice(0, t.lastIndexOf('}') + 1));
-  return { folder: j.app?.preset_folder || '', version: j.app?.version || '', machine: j.presets?.machine || '' };
+  return { folder: j.app?.preset_folder || '', version: j.app?.version || '', machine: j.presets?.machine || '',
+    // Drucker, die in Orca eingerichtet sind, mit ihren Düsen
+    models: (Array.isArray(j.models) ? j.models : []).map((m) => ({ vendor: String(m.vendor || ''), model: String(m.model || ''), nozzles: (String(m.nozzle_diameter || '').match(/[\d.]+/g) || []).map(Number) })) };
 }
 
 // Zuletzt in Orca gewählte Kombination je Drucker. Zugangscodes derselben Datei bleiben unberührt und werden nie herausgegeben.
@@ -138,7 +140,7 @@ class OrcaStore {
     return list.includes(printer) || (this.own.machine.has(printer) && list.includes(this.own.machine.get(printer).json.inherits));
   }
 
-  // Drucker: eigene Profile plus alle Düsengrößen der Modelle, auf denen sie beruhen.
+  // Drucker: eigene Profile, alle Düsengrößen der Modelle, auf denen sie beruhen, und was in Orca eingerichtet ist.
   printers() {
     const out = []; const models = new Set();
     for (const p of this.own.machine.values()) {
@@ -153,7 +155,8 @@ class OrcaStore {
       if (!e.instantiation) continue;
       const r = this.resolveSystem('machine', e.name, v);
       const model = String(r.values.printer_model?.value || '');
-      if (models.has(model)) out.push({ name: e.name, user: false, base: '', model, nozzle: String([].concat(r.values.nozzle_diameter?.value ?? '')[0] ?? '') });
+      const nozzle = String([].concat(r.values.nozzle_diameter?.value ?? '')[0] ?? '');
+      if (models.has(model) || this.conf.models.some((m) => m.model === model && m.vendor === v.vendor && m.nozzles.includes(Number(nozzle)))) out.push({ name: e.name, user: false, base: '', model, nozzle });
     }
     return out.sort((a, b) => a.model.localeCompare(b.model) || a.nozzle.localeCompare(b.nozzle) || b.user - a.user || a.name.localeCompare(b.name));
   }

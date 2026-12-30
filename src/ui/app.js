@@ -120,6 +120,7 @@ async function writePending() {
 function editor(src) {
   const defs = S.schema.kinds[src.kind]; const box = el('div', {});
   const favs = S.state.favorites[src.kind] || QUICK[src.kind];
+  const duese = parseFloat(src.kind === 'machine' ? [].concat(src.values.nozzle_diameter?.value ?? '')[0] : S.state.printers?.find((p) => p.name === S.state.printer)?.nozzle) || 0.4;
   const rank = { simple: 0, advanced: 1, expert: 2, develop: 3 };
   const keys = Object.keys(defs).filter((k) => defs[k].page && (!src.objectOnly || defs[k].object));
   const pages = [...new Set(keys.slice().sort((a, b) => defs[a].order - defs[b].order).map((k) => defs[k].page))];
@@ -147,19 +148,25 @@ function editor(src) {
       try { const n = await call('check', src.kind, k, raw); await src.change(k, n, k in src.own ? src.own[k] : undefined); } catch (e) { toast(e.message); if (inp) inp.value = text(d, v); return; }
       redo();
     };
-    const redo = () => { const row = option(k); node.replaceWith(row); };
+    const redo = () => { const amRegler = node.contains(document.activeElement) && document.activeElement.type === 'range'; const row = option(k); node.replaceWith(row); if (amRegler) row.querySelector('input[type=range]')?.focus(); };
+    const zurueck = own && src.editable && (src.objectOnly || Object.keys(src.inherited).length); const vorlage = async () => { await src.change(k, null, k in src.own ? undefined : null); redo(); };
     const t = text(d, v); let inp; const off = !src.editable; const long = isStr(d) && (d.multiline || t.includes('\n') || t.length > 70); const single = !t.includes('; ');
     const label = { 'aria-label': d.label, disabled: off };
     if (/^coBool/.test(d.type) && single) inp = el('select', { ...label, onchange: (e) => set(e.target.value) }, d.nullable ? el('option', { value: 'nil', selected: t === 'nil' }, 'wie Drucker') : null, el('option', { value: '1', selected: t === '1' }, 'Ja'), el('option', { value: '0', selected: t !== '1' && t !== 'nil' }, 'Nein'));
     else if (d.enum && single) inp = el('select', { ...label, onchange: (e) => set(e.target.value) }, d.nullable ? el('option', { value: 'nil', selected: t === 'nil' }, 'wie Drucker') : null, d.enum.some((e) => e[0] === t) || t === 'nil' ? null : el('option', { value: t, selected: true }, t || '–'), d.enum.map((e) => el('option', { value: e[0], selected: e[0] === t }, e[1])));
     else if (long) inp = el('textarea', { ...label, value: t, spellcheck: false, onchange: (e) => set(e.target.value, e.target) });
     else inp = el('input', { ...label, value: isStr(d) ? t : t === 'nil' ? '' : t.replace(/\./g, ','), placeholder: t === 'nil' ? 'wie Drucker' : '', onchange: (e) => set(e.target.value, e.target) });
+    const b = off || long || inp.tagName !== 'INPUT' ? null : reglerBereich(k, d, inh, v, duese); const bezug = src.objectOnly ? 'Projekt' : Object.keys(src.inherited).length ? 'Vorlage' : 'Standard';
+    // In der Mitte gilt wieder die Vorlage, der eigene Wert fällt weg
+    const zeigen = (w) => { inp.value = String(w).replace('.', ',') + (b.prozent ? '%' : ''); };
+    const schieber = b ? regler({ b, name: d.label, einheit: d.unit === '%' ? '' : d.unit.replace(/ o\. %$/, ''), bezug, zeigen, setzen: act(async (w) => { if (w === b.std && zurueck) await vorlage(); else await set(inp.value, inp); }) }) : null;
+    const abstand = b && b.ist !== b.std ? ` · ${b.ist > b.std ? '+' : '−'}${String(Number(Math.abs(b.ist - b.std).toFixed(4))).replace('.', ',')}` : '';
     const fav = favs.includes(k);
     const node = el('div', { class: `opt${own ? ' own' : ''}${has ? ' chg' : ''}${long ? ' long' : ''}` },
       el('button', { class: `fav${fav ? ' on' : ''}`, title: fav ? 'Aus dem Schnellzugriff nehmen' : 'In den Schnellzugriff legen', 'aria-label': `${d.label}: Schnellzugriff`, onclick: act(async () => { const n = fav ? favs.filter((x) => x !== k) : [...favs, k]; S.state.favorites[src.kind] = n; await call('setFavorites', src.kind, n); favs.splice(0, favs.length, ...n); redo(); }) }, fav ? '★' : '☆'),
-      el('div', { class: 'lab', title: `${d.tip || 'Orca gibt hierzu keine Erklärung.'}\n\nEnglisch: ${d.en}\nSchlüssel: ${k}${src.values[k]?.from ? `\nWert aus: ${src.values[k].from}` : ''}` }, S.tab[src.kind] && S.tab[src.kind] !== '★' && !S.find && !S.ownOnly ? d.label : d.full, own && inh !== undefined ? el('small', {}, `${src.objectOnly ? "Projekt" : "Vorlage"}: ${nice(d, inh).slice(0, 60)}`) : null),
-      el('div', { class: 'in' }, inp, d.unit && !long && !/%$/.test(t) ? el('span', { class: 'u' }, d.unit) : null),
-      own && src.editable && (src.objectOnly || Object.keys(src.inherited).length) ? el('button', { class: 'rst', title: 'Eigenen Wert entfernen', onclick: act(async () => { await src.change(k, null, k in src.own ? undefined : null); redo(); }) }, src.resetText || 'Vorlage') : el('span', {}));
+      el('div', { class: 'lab', title: `${d.tip || 'Orca gibt hierzu keine Erklärung.'}\n\nEnglisch: ${d.en}\nSchlüssel: ${k}${src.values[k]?.from ? `\nWert aus: ${src.values[k].from}` : ''}` }, S.tab[src.kind] && S.tab[src.kind] !== '★' && !S.find && !S.ownOnly ? d.label : d.full, own && inh !== undefined ? el('small', {}, `${bezug}: ${nice(d, inh).slice(0, 60)}${abstand}`) : null),
+      el('div', { class: `in${schieber ? ' mit' : ''}` }, schieber, inp, schieber || (d.unit && !long && !/%$/.test(t)) ? el('span', { class: 'u' }, /%$/.test(t) ? '' : d.unit) : null),
+      zurueck ? el('button', { class: 'rst', title: 'Eigenen Wert entfernen', onclick: act(vorlage) }, src.resetText || 'Vorlage') : el('span', {}));
     return node;
   };
   const tabs = el('div', { class: 'tabs', role: 'group' }); const body = el('div', {});
@@ -255,7 +262,7 @@ const RENDER = {
         rows.map((r) => el('tr', {}, el('td', {}, farbe(r)), el('td', {}, inp(r, 'name', '100%'), el('div', {}, el('code', {}, r.key))), el('td', {}, inp(r, 'hersteller', '110px')), el('td', {}, inp(r, 'sorte', '120px')), el('td', {}, amp2(r)), el('td', { class: 'small mute', style: { whiteSpace: 'nowrap' } }, `${de(r.w.t)} °C · ${de(r.w.flow)}`))))];
   },
   process: () => profiles('process', 'Druckprofile', 'Schichten, Wände, Füllung, Stützen und Geschwindigkeit. In Orca heißt das „Prozess“.'),
-  machine: () => profiles('machine', 'Drucker & Düsen', 'In Orca ist jede Düsengröße ein eigenes Druckerprofil. Hier sind sie nach Modell und Düse geordnet.'),
+  machine: () => profiles('machine', 'Drucker & Düsen', 'In Orca ist jede Düsengröße ein eigenes Druckerprofil. Weitere Drucker richtest du in Orca ein, danach auf der Übersicht „Neu einlesen“.'),
   async project() {
     const p = S.state.project; const open = el('button', { class: p ? '' : 'pri', onclick: act(async () => { if (p?.dirty) throw new Error('Speichere oder schließe erst das offene Projekt'); if (await call('projectOpen')) { S.object = null; await refresh(); } }) }, 'Projekt öffnen');
     if (!p) return [head('Projekt & Objekte', 'Öffne eine 3MF-Datei, die du in Orca als Projekt gespeichert hast. Dann kannst du jedem Objekt eigene Werte geben, zum Beispiel mehr Wände nur für einen Haken.'), open];

@@ -2,6 +2,17 @@
 
 Die neueste Version steht oben. Die Bilder sind mit der jeweiligen Version aufgenommen und zeigen erfundene Beispieldaten.
 
+## 0.5.2 – 30.12.2026
+
+**Schieberegler**
+
+- Einstellungen mit sinnvollem Bereich haben jetzt einen Schieberegler, zum Beispiel Tempo, Temperatur, Wände, Fülldichte und Fluss. Der orange Strich in der Mitte ist der Standard aus der Vorlage, der grüne Balken zeigt die Abweichung. Zurück in der Mitte gilt wieder die Vorlage.
+- Das Zahlenfeld daneben bleibt für genaue Werte und für Werte außerhalb des Reglers. Mit den Pfeiltasten geht es Schritt für Schritt.
+- Alle in Orca eingerichteten Drucker erscheinen, auch ohne eigenes Profil.
+- Behoben: Einige Einstellungen, zum Beispiel das Tempo interner Brücken, nahmen keine Prozentwerte an.
+
+![Schieberegler im Filamentprofil](docs/bilder/0.5.2-regler.png)
+
 ## 0.5.1 – 30.12.2026
 
 **Leichter zu finden**

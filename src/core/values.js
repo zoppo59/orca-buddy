@@ -1,7 +1,7 @@
 'use strict';
 // Wandelt Eingaben in Orcas Schreibweise um und prüft Grenzen.
 const isVec = (t) => t.endsWith('s') || t.endsWith('Groups');
-const base = (t) => t.replace(/Groups$/, 's').replace(/s$/, '');
+const base = (t) => t.replace('FloatsOr', 'FloatOr').replace(/Groups$/, 's').replace(/s$/, '');
 
 // Text fürs Eingabefeld. Zahlenlisten werden mit „; “ getrennt, Textlisten mit Zeilenumbruch.
 function toText(def, v) {
