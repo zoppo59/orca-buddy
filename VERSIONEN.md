@@ -1,0 +1,61 @@
+# Versionen
+
+Die neueste Version steht oben. Die Bilder sind mit der jeweiligen Version aufgenommen und zeigen erfundene Beispieldaten.
+
+## 0.5.0 – 30.12.2026
+
+**Eigene KI und neue Oberfläche**
+
+- KI nach Wahl: Claude Code, API-Schlüssel für Claude, OpenAI, Google Gemini, Mistral, OpenRouter und andere Dienste, oder ein Modell auf dem eigenen Rechner mit Ollama oder LM Studio.
+- Andere KI-Programme wie Claude Desktop können sich über MCP anschließen. Der Zugang ist aus, bis du ihn einschaltest.
+- Übersicht mit farbigen Kacheln, vier Abschnitte mit eigener Farbe und Symbolen, bessere Kontraste, auch in kleinen Fenstern lesbar.
+- Behoben: Zwei Sicherungen in derselben Millisekunde konnten sich überschreiben.
+
+Noch nicht mit echten Anbietern geprüft, nur mit nachgebauten. Nach dem Einrichten bitte „Verbindung testen“ anklicken.
+
+![Übersicht mit farbigen Kacheln](docs/bilder/uebersicht.png)
+![Auswahl der KI](docs/bilder/ki-assistent.png)
+![Vorschlag der KI im Gespräch, nachgestellt](docs/bilder/ki-gespraech.png)
+
+## 0.4.0 – 30.12.2026
+
+**Drucker & CFS live**
+
+- Alle Angaben, die der Drucker hergibt: Fortschritt, Temperaturen, Filamentfächer, Lüfter, Bewegung, Elektronik, Höhenkarte des Betts und auf Wunsch sämtliche Rohwerte.
+- Wartungszähler, die der Drucker selbst führt.
+- Verbrauch nach gemessener Fadenlänge, damit Spülreste mitzählen.
+
+![Laufender Druck mit Temperaturen und Filamentfächern](docs/bilder/0.4.0-drucker-live.png)
+
+## 0.3.0 – 30.12.2026
+
+**Werkstatt**
+
+- Profilwächter mit täglicher Sicherung aller Profile.
+- Spulen mit Restmenge, Preis, Lagerort und Etiketten mit QR-Code.
+- Druckverlauf mit Verbrauch, Kosten, Bewertung, Notiz und Foto.
+- Druckerstatus, Rezepte und Wartungsplan.
+
+![Druckverlauf](docs/bilder/0.3.0-druckverlauf.png)
+![Spulen](docs/bilder/0.3.0-spulen.png)
+
+## 0.2.0 – 29.12.2026
+
+**Leichter Einstieg**
+
+- Filamentdatenbank aus den gespeicherten Orca-Profilen aufbauen: Name, Hersteller, Sorte und Farbe werden vorgeschlagen und vor dem Anlegen geprüft.
+
+![Übersicht beim ersten Start](docs/bilder/0.2.0-uebersicht.png)
+![Vorschläge für die Filamentdatenbank](docs/bilder/0.2.0-datenbank-aufbauen.png)
+
+## 0.1.0 – 29.12.2026
+
+**Erste Fassung**
+
+- Filament-, Druck- und Druckerprofile ansehen, durchsuchen und ändern, immer mit Sicherung.
+- Filamentdatenbank mit Sternen, Bestand und Notizen.
+- Eigene Werte je Objekt in 3MF-Projekten.
+- Claude im Gespräch, mit Vorschlägen zum Übernehmen.
+
+![Filamente](docs/bilder/0.1.0-filamente.png)
+![Druckprofile](docs/bilder/0.1.0-druckprofile.png)
