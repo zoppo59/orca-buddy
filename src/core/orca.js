@@ -2,6 +2,7 @@
 // Zugriff auf OrcaSlicers Datenordner: Profile lesen, Erbkette auflösen, sichern, schreiben.
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { parseOpc } = require('./opc');
 const { normalize, same } = require('./values');
 
@@ -27,6 +28,14 @@ function readConf(dir) {
   const j = JSON.parse(t.slice(0, t.lastIndexOf('}') + 1));
   return { folder: j.app?.preset_folder || '', version: j.app?.version || '', machine: j.presets?.machine || '' };
 }
+
+// Zuletzt in Orca gewählte Kombination je Drucker. Zugangscodes derselben Datei bleiben unberührt und werden nie herausgegeben.
+const md5 = (t) => crypto.createHash('md5').update(t).digest('hex').toUpperCase();
+function confTeile(dir) {
+  const file = path.join(dir, 'OrcaSlicer.conf'); const raw = fs.readFileSync(file, 'utf8'); const t = raw.replace(/\r\n/g, '\n'); const end = t.lastIndexOf('}') + 1;
+  return { file, raw, text: t.slice(0, end), rest: t.slice(end), crlf: raw.includes('\r\n') };
+}
+const platz = (i) => (i ? `filament_${String(i).padStart(2, '0')}` : 'filament');
 
 class OrcaStore {
   constructor({ dir, backupDir, schema }) {
@@ -166,6 +175,34 @@ class OrcaStore {
     const r = this.resolve(kind, name);
     if (r.chain[0]?.missing) throw new Error(`Profil „${name}“ gibt es nicht`);
     return { kind, name, ...r };
+  }
+
+  // Was Orca beim nächsten Start vorwählt: { maschine, prozess, filamente }
+  auswahl() {
+    const j = JSON.parse(confTeile(this.dir).text); const maschine = j.presets?.machine || ''; const e = (j.orca_presets || []).find((x) => x.machine === maschine) || {}; const filamente = [];
+    for (let i = 0; i < 64 && typeof e[platz(i)] === 'string' && e[platz(i)]; i++) filamente.push(e[platz(i)]);
+    return { maschine, prozess: e.process || '', filamente, bekannt: (j.orca_presets || []).map((x) => x.machine) };
+  }
+  // farben: je Filamentplatz #RRGGBB oder leer (= Farbe in Orca lassen)
+  vorwaehlen({ maschine, prozess, filamente }, farben = []) {
+    for (const [k, n] of [['machine', maschine], ['process', prozess], ...filamente.map((f) => ['filament', f])]) {
+      if (!this.exists(k, n)) throw new Error(`Das Profil „${n}“ gibt es nicht mehr`);
+      if (!this.compatible(k, n, maschine)) throw new Error(`„${n}“ passt laut Orca nicht zum Drucker „${maschine}“`);
+    }
+    const c = confTeile(this.dir); const j = JSON.parse(c.text);
+    // Nur schreiben, wenn wir die Datei Zeichen für Zeichen so wiedergeben können, wie Orca sie angelegt hat
+    if (JSON.stringify(j, null, '\t') !== c.text || c.rest !== `\n# MD5 checksum ${md5(c.text)}\n`) throw new Error('OrcaSlicer.conf ist anders aufgebaut als erwartet. Orca-Buddy ändert sie deshalb nicht. Starte Orca einmal, schließe es und versuche es noch einmal.');
+    (j.presets ??= {}).machine = maschine; j.orca_presets ??= []; let e = j.orca_presets.find((x) => x.machine === maschine); if (!e) j.orca_presets.push(e = { machine: maschine });
+    let alt = 0; while (e[platz(alt)]) alt++;
+    e.process = prozess; const neueFarbe = filamente.map((f, i) => (e[platz(i)] === f ? '' : farben[i])); filamente.forEach((f, i) => { e[platz(i)] = f; }); // gleiche Spule behält ihre Farbe aus Orca
+    const n = Math.max(alt, filamente.length); let andereFarbe = false;
+    for (const k of ['filament_colors', 'filament_multi_colors']) { const l = String(e[k] || '').split(','); while (l.length < n) l.push(''); l.length = n; e[k] = l.map((x, i) => { const neu = neueFarbe[i] || x || '#26A69A'; if (neu.toUpperCase() !== x.toUpperCase()) andereFarbe = true; return neu; }).join(','); }
+    // Mehr Plätze als bisher: Spülmengen und Mischlisten passen nicht mehr, Orca legt sie neu an
+    if (n > alt) for (const k of Object.keys(e)) if (/^(flush_volumes|filament_is_mixed|filament_mixed|filament_color_types)/.test(k)) delete e[k];
+    e = Object.fromEntries(Object.entries(e).sort(([a], [b]) => (a < b ? -1 : 1))); j.orca_presets = j.orca_presets.map((x) => (x.machine === maschine ? e : x));
+    const text = JSON.stringify(j, null, '\t'); let out = `${text}\n# MD5 checksum ${md5(text)}\n`; if (c.crlf) out = out.replace(/\n/g, '\r\n');
+    fs.mkdirSync(this.backupDir, { recursive: true }); fs.writeFileSync(path.join(this.backupDir, 'OrcaSlicer.conf.vorher'), c.raw); // enthält Zugangscodes, deshalb nur eine einzige Kopie
+    writeAtomic(c.file, out); this.conf = readConf(this.dir); return { andereFarbe };
   }
 
   check(kind, changes) {

@@ -1,7 +1,7 @@
 {
   "name": "orca-buddy",
   "productName": "Orca-Buddy",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Verwaltet OrcaSlicer-Profile, Filamentdatenbank und Projekteinstellungen, mit Claude im Gespräch",
   "main": "src/main.js",
   "author": "zoppo59",
@@ -37,7 +37,8 @@
     }
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0"
+    "@anthropic-ai/sdk": "^1.25.0",
+    "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "electron": "^45.8.2",

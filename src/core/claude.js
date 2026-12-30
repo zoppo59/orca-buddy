@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { TOOLS, SYSTEM } = require('./tools');
+const { TOOLS, SYSTEM, alsInhalt } = require('./tools');
 
 // ---------- Weg 1: API-Schlüssel
 class ApiChat {
@@ -37,7 +37,7 @@ class ApiChat {
         if (msg.stop_reason !== 'tool_use') return;
         const results = msg.content.filter((b) => b.type === 'tool_use').map((b) => {
           on({ type: 'tool', name: b.name });
-          try { return { type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(this.run(b.name, b.input)) }; } catch (e) { return { type: 'tool_result', tool_use_id: b.id, content: e.message, is_error: true }; }
+          try { return { type: 'tool_result', tool_use_id: b.id, content: alsInhalt(this.run(b.name, b.input)) }; } catch (e) { return { type: 'tool_result', tool_use_id: b.id, content: e.message, is_error: true }; }
         });
         this.messages.push({ role: 'user', content: results });
         on({ type: 'text', text: '\n\n' });
@@ -76,7 +76,7 @@ function startMcp(run, onTool) {
       if (m.method === 'tools/list') return ok({ tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema })) });
       if (m.method === 'tools/call') {
         onTool(m.params.name);
-        try { return ok({ content: [{ type: 'text', text: JSON.stringify(run(m.params.name, m.params.arguments || {})) }] }); } catch (e) { return ok({ content: [{ type: 'text', text: e.message }], isError: true }); }
+        try { return ok({ content: alsInhalt(run(m.params.name, m.params.arguments || {}), true) }); } catch (e) { return ok({ content: [{ type: 'text', text: e.message }], isError: true }); }
       }
       return end(200, { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'unbekannt' } });
     });

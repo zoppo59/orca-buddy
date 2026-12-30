@@ -17,7 +17,7 @@ function el(tag, props = {}, ...kids) {
 let toastTimer;
 function toast(t) { const b = $('#toast'); b.textContent = t; b.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => b.classList.remove('on'), 4500); }
 
-const VIEWS = { start: 'Übersicht', filament: 'Filamente', process: 'Druckprofile', machine: 'Drucker & Düsen', project: 'Projekt & Objekte', backups: 'Sicherungen', settings: 'Einstellungen' };
+const VIEWS = { start: 'Übersicht', filament: 'Filamente', process: 'Druckprofile', machine: 'Drucker & Düsen', project: 'Projekt & Objekte', rezepte: 'Rezepte', status: 'Druckerstatus', verlauf: 'Druckverlauf', spulen: 'Spulen', wartung: 'Wartung', backups: 'Sicherungen', settings: 'Einstellungen' };
 const KIND = { machine: 'Drucker/Düse', process: 'Druckprofil', filament: 'Filament' };
 const AMP = { g: 'vorhanden', y: 'geht zur Neige', r: 'leer', '': 'Bestand?' }; const AMP_NEXT = { '': 'g', g: 'y', y: 'r', r: '' };
 const QUICK = {
@@ -50,9 +50,9 @@ function nameLabels() {
 // ---------- Rahmen
 async function refresh() { S.state = await call('state'); drawNav(); await draw(); drawBar(); }
 function drawNav() {
-  const s = S.state; const c = s.counts || {};
+  const s = S.state; const c = { ...s.counts, spulen: s.werk?.spulen }; const rot = { wartung: s.werk?.faellig.length, start: s.befund?.length };
   $('#nav').replaceChildren(el('h1', {}, 'Orca-Buddy'),
-    ...Object.entries(VIEWS).map(([k, t]) => el('button', { class: S.view === k ? 'on' : '', 'aria-current': S.view === k ? 'page' : null, onclick: () => go(k) }, t, c[k] ? el('span', { class: 'n' }, String(c[k])) : null)),
+    ...Object.entries(VIEWS).map(([k, t]) => el('button', { class: S.view === k ? 'on' : '', 'aria-current': S.view === k ? 'page' : null, onclick: () => go(k) }, t, rot[k] ? el('span', { class: 'n rot', title: 'Hier gibt es etwas zu tun' }, String(rot[k])) : c[k] ? el('span', { class: 'n' }, String(c[k])) : null)),
     el('div', { class: 'sp' }),
     s.printers ? el('label', {}, 'Drucker und Düse', el('select', { onchange: async (e) => { await call('setPrinter', e.target.value); await refresh(); } },
       s.printers.map((p) => el('option', { value: p.name, selected: p.name === s.printer }, `${p.nozzle} mm · ${p.user ? 'eigenes: ' : ''}${p.name}`)))) : null,
@@ -197,7 +197,8 @@ async function profiles(kind, title, sub) {
 
 // ---------- Filamente
 const stars = (r) => el('div', { class: 'stars', role: 'group', 'aria-label': 'Bewertung' }, [1, 2, 3, 4].map((n) => el('button', { class: n <= r.sterne ? 'on' : '', 'aria-label': `${n} Sterne`, onclick: act(async () => { await call('filamentUpdate', r.key, { sterne: r.sterne === n ? 0 : n }); await draw(); }) }, '★')));
-const amp = (r) => el('button', { class: 'amp', title: 'Klick schaltet weiter', onclick: act(async () => { await call('filamentUpdate', r.key, { bestand: AMP_NEXT[r.bestand] }); await draw(); }) }, el('span', { class: `dot ${r.bestand}` }), AMP[r.bestand]);
+const amp = (r) => (r.spulen ? el('button', { class: 'amp', title: 'Aus deinen Spulen berechnet', onclick: () => { S.spulenFind = r.key; go('spulen'); } }, el('span', { class: `dot ${r.spulen.ampel}` }), `${gr(r.spulen.rest)} · ${r.spulen.spulen} ${r.spulen.spulen === 1 ? 'Spule' : 'Spulen'}`) : el('button', { class: 'amp', title: 'Klick schaltet weiter', onclick: act(async () => { await call('filamentUpdate', r.key, { bestand: AMP_NEXT[r.bestand] }); await draw(); }) }, el('span', { class: `dot ${r.bestand}` }), AMP[r.bestand]));
+const gr = (n) => `${Math.round(n).toLocaleString('de-DE')} g`;
 const swatch = (r) => el('span', { class: 'sw', style: r.farbe ? { background: r.farbe } : {}, title: r.farbe || 'Farbe nicht notiert' });
 async function filamentDetail(name) {
   const back = el('button', { onclick: () => { S.sel.filament = null; S.vorlagen = false; S.find = ''; draw(); } }, '‹ Alle Filamente'); const parts = [el('div', { class: 'row', style: { marginBottom: '12px' } }, back)];
@@ -216,9 +217,10 @@ const RENDER = {
     if (s.orcaVersion && s.orcaVersion.split('.').slice(0, 2).join('.') !== s.schemaVersion.split('.').slice(0, 2).join('.')) notes.push(`Orca-Buddy kennt die Einstellungen von Orca ${s.schemaVersion}, bei dir läuft ${s.orcaVersion}. Neue Einstellungen fehlen eventuell.`);
     if (s.db) {
       const f = await call('filaments'); offen = (await call('dbDraft')).rows.length; low = f.filter((r) => r.bestand === 'y' || r.bestand === 'r');
-      for (const r of f.filter((x) => !x.inOrca)) notes.push(`„${r.name}“ steht in deiner Filamentdatenbank, das Profil „${r.key}“ gibt es in Orca aber nicht.`);
+      for (const r of f.filter((x) => !x.inOrca && !s.befund?.some((b) => b.name === x.key))) notes.push(`„${r.name}“ steht in deiner Filamentdatenbank, das Profil „${r.key}“ gibt es in Orca aber nicht.`);
     }
     return [head('Übersicht', `OrcaSlicer ${s.orcaVersion} · ${c.filament} Filamente, ${c.process} Druckprofile und ${c.machine} Drucker angelegt`, el('button', { onclick: act(async () => { await call('reload'); await refresh(); toast('Neu eingelesen'); }) }, 'Neu einlesen'), el('button', { onclick: act(() => call('orcaStart')) }, 'Orca starten')),
+      befundKarte(s.befund || []), s.werk?.faellig.length ? el('p', { class: 'note' }, `Wartung fällig: ${s.werk.faellig.join(', ')}. `, el('button', { class: 'link', onclick: () => go('wartung') }, 'Zur Wartung')) : null,
       notes.map((n) => el('p', { class: 'note' }, n)),
       s.db ? null : el('div', { class: 'card', style: { marginBottom: '16px' } }, el('h3', {}, 'Deine Filamentdatenbank'), el('div', {}, c.filament ? `Orca-Buddy kann sie aus deinen ${c.filament} gespeicherten Filamentprofilen aufbauen. Name, Hersteller, Sorte und Farbe schlägt es vor, du prüfst sie vor dem Anlegen.` : 'Du hast in Orca noch kein eigenes Filamentprofil. Lege zuerst eines aus einer Vorlage an, dann entsteht daraus deine Datenbank.'),
         el('div', { class: 'row' }, c.filament ? el('button', { class: 'pri', onclick: () => go('aufbau') }, 'Aus meinen Profilen aufbauen') : el('button', { class: 'pri', onclick: () => { S.vorlagen = true; go('filament'); } }, 'Erstes Filament anlegen'), el('button', { onclick: act(async () => { if (await call('pickDbDir')) await refresh(); }) }, 'Vorhandene verbinden'))),
@@ -275,13 +277,13 @@ const RENDER = {
   async backups() {
     const b = await call('backups');
     return [head('Sicherungen', 'Vor jedem Schreiben sichert Orca-Buddy die betroffenen Dateien. Zurückholen legt selbst wieder eine Sicherung an.', el('button', { onclick: act(() => call('backupFolder')) }, 'Ordner öffnen')),
-      b.length ? el('table', {}, el('tr', {}, el('th', {}, 'Zeitpunkt'), el('th', {}, 'Was'), el('th', {})), b.slice(0, 200).map((x) => el('tr', {}, el('td', { style: { whiteSpace: 'nowrap' } }, new Date(x.date).toLocaleString('de-DE')), el('td', {}, x.note), el('td', {}, el('button', { onclick: () => modal('Diesen Stand zurückholen?', el('p', {}, x.note), [['Abbrechen'], ['Zurückholen', async () => { await call('restore', x.id); S.pending.clear(); await refresh(); toast('Der alte Stand ist zurück.'); }, true]]) }, 'Zurückholen'))))) : el('p', { class: 'mute' }, 'Noch keine Sicherungen. Die erste entsteht, sobald du etwas änderst.')];
+      b.length ? el('table', {}, el('tr', {}, el('th', {}, 'Zeitpunkt'), el('th', {}, 'Was'), el('th', {})), b.slice(0, 200).map((x) => el('tr', {}, el('td', { style: { whiteSpace: 'nowrap' } }, new Date(x.date).toLocaleString('de-DE')), el('td', {}, x.note), el('td', {}, el('button', { onclick: () => modal('Diesen Stand zurückholen?', el('p', {}, x.note), [['Abbrechen'], ['Zurückholen', async () => { await call('restore', x.id); S.pending.clear(); await refresh(); toast('Der alte Stand ist zurück.'); }, true]]) }, 'Zurückholen'))))) : el('p', { class: 'mute' }, 'Noch keine Sicherungen. Die erste entsteht, sobald du etwas änderst.'), await tagesKarte()];
   },
   async settings() {
     const s = S.state; const c = s.claude; const key = el('input', { type: 'password', placeholder: c.hasKey ? 'gespeichert, zum Ersetzen neu eingeben' : 'sk-ant-…', 'aria-label': 'API-Schlüssel', style: { width: '320px' } });
     const set = (o, t) => act(async () => { await call('setClaude', o()); await refresh(); toast(t || 'Gespeichert'); });
     return [head('Einstellungen', `Orca-Buddy ${s.version}`), el('div', { class: 'grp' }, 'Ordner'), el('table', {}, el('tr', {}, el('td', {}, 'Orca-Daten'), el('td', {}, el('code', {}, s.orcaDir)), el('td', {}, el('button', { onclick: act(async () => { if (await call('pickOrcaDir')) await refresh(); }) }, 'Ändern'))), el('tr', {}, el('td', {}, 'Filamentdatenbank'), el('td', {}, el('code', {}, s.dbDir || 'nicht verbunden')), el('td', {}, el('button', { onclick: act(async () => { if (await call('pickDbDir')) await refresh(); }) }, 'Ändern')))),
-      el('div', { class: 'grp' }, 'Claude'), el('p', { class: 'sub' }, 'Claude Code nutzt dein Claude-Abo. Ein API-Schlüssel wird nach Verbrauch abgerechnet.'),
+      druckerAdresse(s), el('div', { class: 'grp' }, 'Claude'), el('p', { class: 'sub' }, 'Claude Code nutzt dein Claude-Abo. Ein API-Schlüssel wird nach Verbrauch abgerechnet.'),
       el('p', {}, el('label', {}, el('input', { type: 'radio', name: 'mode', checked: c.mode === 'code', onchange: set(() => ({ mode: 'code' })) }), ' Claude Code (Abo)'), el('br'), el('span', { class: 'mute' }, c.exe ? `Gefunden: ${c.exe}` : 'Nicht gefunden. Öffne die Windows-PowerShell, füge „irm https://claude.ai/install.ps1 | iex“ ein, tippe danach „claude“ und melde dich an.')),
       el('p', {}, el('label', {}, el('input', { type: 'radio', name: 'mode', checked: c.mode === 'api', onchange: set(() => ({ mode: 'api' })) }), ' Eigener API-Schlüssel')), el('div', { class: 'row' }, key, el('button', { onclick: set(() => { if (!key.value.trim()) throw new Error('Bitte einen Schlüssel eingeben'); return { key: key.value }; }, 'Schlüssel verschlüsselt gespeichert') }, 'Speichern'), c.hasKey ? el('button', { onclick: set(() => ({ key: '' }), 'Schlüssel gelöscht') }, 'Löschen') : null),
       el('p', {}, el('label', {}, 'Modell ', el('select', { onchange: act(async (e) => { await call('setClaude', { model: e.target.value }); await refresh(); }) }, Object.entries(c.models).map(([v, t]) => el('option', { value: v, selected: v === c.model }, t)))))];
@@ -309,12 +311,14 @@ async function sendChat(t) {
   live.busy.remove(); if (!live.text) live.node.remove(); live = null; busy = false; $('#send').textContent = 'Senden';
 }
 function newLive() { const b = el('div', { class: 'busy' }, 'Claude denkt nach …'); const body = el('div', {}); live = { text: '', body, busy: b, node: addLog(el('div', { class: 'msg' }, body, b)) }; }
-const TOOL_TEXT = { profile_auflisten: 'schaut die Profilliste an', profil_lesen: 'liest ein Profil', einstellung_suchen: 'sucht eine Einstellung', aenderung_vorschlagen: 'bereitet einen Vorschlag vor', filamentdatenbank_lesen: 'liest die Filamentdatenbank', projekt_lesen: 'liest das Projekt', objekt_aenderung_vorschlagen: 'bereitet einen Vorschlag vor' };
+const TOOL_TEXT = { profile_auflisten: 'schaut die Profilliste an', profil_lesen: 'liest ein Profil', einstellung_suchen: 'sucht eine Einstellung', aenderung_vorschlagen: 'bereitet einen Vorschlag vor', filamentdatenbank_lesen: 'liest die Filamentdatenbank', projekt_lesen: 'liest das Projekt', objekt_aenderung_vorschlagen: 'bereitet einen Vorschlag vor', spulen_lesen: 'schaut deine Spulen an', druckverlauf_lesen: 'liest den Druckverlauf', druckfoto_ansehen: 'schaut das Foto an', drucker_status_lesen: 'liest den Druckerstatus' };
 window.ob.on((m) => {
   if (m.type === 'chat' && live) {
     if (m.type === 'chat' && m.text) { live.text += m.text; const l = $('#log'); const end = l.scrollHeight - l.scrollTop - l.clientHeight < 80; live.body.replaceChildren(...markdown(live.text)); if (end) l.scrollTop = l.scrollHeight; }
     if (m.name) live.busy.textContent = `Claude ${TOOL_TEXT[m.name] || 'arbeitet'} …`;
   }
+  if (m.type === 'abgleich') { S.state.abgleich = { laeuft: true, text: m.text }; const n = $('#abgleich'); if (n) n.textContent = m.text; }
+  if (m.type === 'werkstatt' || m.type === 'befund') nebenbei(m);
   if (m.type === 'project') { S.object = null; S.view = 'project'; refresh(); }
   if (m.type === 'proposal') addLog(proposal(m.proposal));
 });
