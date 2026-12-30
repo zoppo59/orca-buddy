@@ -130,3 +130,5 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}.roh{width:100%;mar
 @container (max-width:680px){.split{grid-template-columns:minmax(0,1fr)}.plist{position:static;max-height:220px;border:1px solid var(--line);border-radius:8px;padding:8px}
  .opt{grid-template-columns:20px minmax(0,1fr) minmax(0,1fr) auto}.breit th,.breit td{padding-right:8px;white-space:normal!important;overflow-wrap:anywhere}}
 @media (max-width:1100px){.opt .in.mit{flex-wrap:wrap}}
+.beta{font-size:12px;line-height:16px;font-weight:600;background:var(--warn-soft);color:var(--warn);border-radius:8px;padding:2px 8px;vertical-align:3px}
+.ankreuz{display:flex;gap:8px;align-items:flex-start;margin:12px 0}.ankreuz input{margin:3px 0 0}

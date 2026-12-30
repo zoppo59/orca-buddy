@@ -53,7 +53,7 @@ RENDER.start = async () => {
     abschnitt('system', 'Assistent & System',
       kachel({ v: 'ki', breit: true, wert: k.name, text: k.bereit ? k.modell : 'Noch nicht eingerichtet', rot: k.bereit ? '' : 'Einrichten' }),
       kachel({ v: 'backups', wert: sich ? new Date(sich.date).toLocaleDateString('de-DE') : 'Noch keine', text: sich ? `Letzte Sicherung: ${sich.note}` : 'Entsteht vor der ersten Änderung' }),
-      kachel({ v: 'settings', wert: `Version ${s.version}`, text: 'Ordner, Sicherungen und Drucker' })),
+      kachel({ v: 'settings', wert: `${s.version} Beta`, text: 'Ordner, Sicherungen und Drucker' })),
     low.length ? el('section', { class: 'abschnitt f-lager' }, el('h3', {}, 'Geht zur Neige oder ist leer'), el('div', { class: 'grid' }, low.map((r) => el('div', { class: 'card' }, el('div', { class: 'row', style: { flexWrap: 'nowrap' } }, swatch(r), el('button', { class: 't grow', onclick: () => { S.sel.filament = r.inOrca ? r.key : null; go('filament'); } }, r.name), amp(r)))))) : null];
 };
 
@@ -61,7 +61,7 @@ RENDER.start = async () => {
 const zeile = (titel, text, ...rechts) => el('div', { class: 'zeile' }, el('div', { class: 'grow' }, el('b', {}, titel), text ? el('div', { class: 'mute' }, text) : null), el('div', { class: 'row' }, rechts));
 RENDER.settings = async () => {
   const s = S.state;
-  return [head('Einstellungen', `Orca-Buddy ${s.version}`), el('div', { class: 'grp' }, 'Ordner'),
+  return [head('Einstellungen', `Orca-Buddy ${s.version} (Beta)`), el('div', { class: 'grp' }, 'Ordner'),
     zeile('Orca-Daten', el('code', {}, s.orcaDir), el('button', { onclick: act(async () => { if (await call('pickOrcaDir')) await refresh(); }) }, 'Ändern')),
     zeile('Filamentdatenbank', el('code', {}, s.dbDir || 'noch nicht eingerichtet'), s.db ? el('button', { onclick: act(() => call('openDbDir')) }, 'Öffnen') : el('button', { class: 'pri', onclick: () => go('aufbau') }, 'Neu aufbauen'), el('button', { onclick: dbVerbinden }, s.dbDir ? 'Andere verbinden' : 'Vorhandene verbinden')),
     zeile('Sicherungen', [el('code', {}, s.sicherung.pfad), el('div', { class: 'small' }, CLOUD)], el('button', { onclick: act(() => call('backupFolder')) }, 'Öffnen'), el('button', { onclick: sicherWahl(true) }, 'Ändern'), s.sicherung.gewaehlt ? el('button', { onclick: sicherWahl(false) }, 'App-Ordner') : null),

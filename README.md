@@ -1,4 +1,8 @@
-# Orca-Buddy
+# Orca-Buddy (Beta)
+
+> **Beta: noch nicht ausgereift.** Orca-Buddy wird gerade getestet und kann Fehler enthalten. Es legt vor jeder Änderung eine Sicherung an. Kopiere deinen Ordner `%APPDATA%\OrcaSlicer` trotzdem vor dem ersten Einsatz selbst einmal. Getestet ist es bisher vor allem mit OrcaSlicer 2.5 und einem Creality K2.
+>
+> Fehler gefunden? [Melde ihn hier](https://github.com/zoppo59/orca-buddy/issues/new). Hänge dabei bitte keine `OrcaSlicer.conf` an, denn sie enthält Zugangscodes deines Druckers.
 
 **Orca-Buddy ist ein Windows-Programm für alle, die mit [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) 3D-Druckteile vorbereiten.** Es sammelt an einem Ort, was sonst verstreut ist: Druck- und Filamentprofile, die eigene Filamentsammlung, Spulen, Druckverlauf und den Zustand des Druckers. Auf Wunsch hilft eine KI deiner Wahl mit und schlägt Werte vor.
 
@@ -25,7 +29,7 @@ Orca-Buddy ersetzt OrcaSlicer nicht: Zerlegt und gedruckt wird weiter dort. Es s
 
 - **Filamente:** Karten mit Farbe, Sternen, Bestand und Notiz. Die Messwerte kommen aus Orca. Beim ersten Start baut Orca-Buddy die Sammlung auf Wunsch aus deinen gespeicherten Profilen auf.
 - **Druckprofile, Drucker und Düsen:** Schnellzugriff auf die wichtigsten Einstellungen, Suche auf Deutsch und Englisch, eigene Werte fett neben dem Wert der Vorlage. Schieberegler zeigen die Vorlage als orangen Strich in der Mitte und deine Abweichung in Grün.
-- **Projekt und Objekte:** öffnet eine 3MF-Datei und gibt jedem Objekt eigene Werte, zum Beispiel mehr Wände nur für einen Haken. Gespeichert wird daneben als „… (Orca-Buddy).3mf“.
+- **Projekt und Objekte:** öffnet eine 3MF-Datei und gibt jedem Objekt eigene Werte, zum Beispiel mehr Wände nur für einen Haken. Gespeichert wird daneben als „… (Orca-Buddy).3mf“. Aus heruntergeladenen Dateien entfernt Orca-Buddy auf Wunsch die Profile des Erstellers, damit deine eigenen gelten.
 - **Profilwächter und Sicherungen:** sichert täglich alle eigenen Profile (30 Tage) und meldet, wenn außerhalb von Orca-Buddy eines verschwindet oder sich ändert. Vor jedem Schreiben entsteht eine Sicherung, die sich mit einem Klick zurückholen lässt. Den Ordner dafür wählst du selbst, zum Beispiel auf einem anderen Laufwerk.
 
 | Filamente | Eigene Werte je Objekt |
@@ -71,7 +75,7 @@ Die Oberfläche folgt der Windows-Einstellung.
 
 ## Einrichten
 
-1. Beim [neuesten Release](https://github.com/zoppo59/orca-buddy/releases/latest) unter „Assets“ `Orca-Buddy-Setup-….exe` herunterladen und starten. Windows warnt vor einem unbekannten Herausgeber, weil die App nicht signiert ist (ein Zertifikat kostet Geld): „Weitere Informationen“, dann „Trotzdem ausführen“.
+1. Bei den [Releases](https://github.com/zoppo59/orca-buddy/releases) die oberste Version nehmen und unter „Assets“ `Orca-Buddy-Setup-….exe` herunterladen und starten. Windows warnt vor einem unbekannten Herausgeber, weil die App nicht signiert ist (ein Zertifikat kostet Geld): „Weitere Informationen“, dann „Trotzdem ausführen“.
 2. Auf der Übersicht „Aus meinen Profilen aufbauen“ wählen: Orca-Buddy schlägt aus den gespeicherten Filamentprofilen Name, Hersteller, Sorte und Farbe vor. Wer schon eine Datenbank hat, wählt „Vorhandene verbinden“.
 3. Unter „KI-Assistent“ eine KI auswählen, die Angaben eintragen und „Verbindung testen“ anklicken. Lehnt Claude Opus 5.6 eine Anfrage ab, übernimmt beim API-Schlüssel automatisch ein anderes Claude-Modell.
 
@@ -103,3 +107,5 @@ Zum Ausprobieren ohne eigene Profile legt `node tools/beispieldaten.js <Ordner>`
 GitHub baut bei jedem Hochladen das Installationsprogramm (Reiter „Actions“). Wird ein Release veröffentlicht, hängt GitHub das Installationsprogramm und den Text aus `VERSIONEN.md` an. Die Liste der Einstellungen erzeugt `tools/build-schema.py` aus dem OrcaSlicer-Quellcode.
 
 Lizenz: AGPL-3.0. Namen und Erklärungen der Einstellungen stammen aus [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) (AGPL-3.0). Ein Symbol (Schraubenschlüssel): [Feather](https://github.com/feathericons/feather) (MIT). QR-Codes: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT). Die Ideen zu Spulen, Verlauf und Wartung kamen von [Bambuddy](https://github.com/maziggy/bambuddy).
+
+Orca-Buddy ist ein privates Projekt und gehört nicht zu OrcaSlicer, Creality oder einem der genannten KI-Anbieter. Benutzung auf eigene Verantwortung, ohne Gewähr.

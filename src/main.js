@@ -7,6 +7,7 @@ const { promisify } = require('node:util');
 const { OrcaStore, writeAtomic, innerhalb } = require('./core/orca');
 const { FilamentDb, HTML_K2, HTML_NEU, DATA: DB_FILE } = require('./core/filamentdb');
 const { Project } = require('./core/project');
+const { untersuchen, bereinigen } = require('./core/bereinigen');
 const { runTool } = require('./core/tools');
 const { Drucker, adressen } = require('./core/drucker');
 const { Waechter } = require('./core/waechter');
@@ -127,11 +128,16 @@ async function orcaExe() {
   cfg.orcaExe = r.filePaths[0]; saveCfg(); return cfg.orcaExe;
 }
 const must = () => { if (!store) throw new Error(loadError || 'Orca-Daten sind nicht geladen'); return store; };
+// fremd: Profile aus dem Projekt, die es hier nicht gibt, etwa aus einer heruntergeladenen Datei
+function projektAnsicht() {
+  const v = project.view(); const { machine, process: p, filament } = v.presets;
+  const fremd = [['machine', machine], ['process', p], ...filament.map((f) => ['filament', f])].filter(([k, n]) => n && !store.exists(k, n)).map(([, n]) => n); return { ...v, dirty: projectDirty, fremd: [...new Set(fremd)] };
+}
 const mustDb = () => { if (!db) throw new Error('Wähle zuerst den Ordner deiner Filamentdatenbank'); return db; };
 const hasDb = (dir) => [HTML_K2, HTML_NEU, DB_FILE].some((f) => fs.existsSync(path.join(dir, f)));
 // Auch eine Ebene tiefer suchen, falls der übergeordnete Ordner gewählt wurde
 const findDb = (dir) => { if (hasDb(dir)) return [dir]; try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name)).filter(hasDb); } catch { return []; } };
-let newDbDir = '';
+let newDbDir = ''; let fremdDatei = ''; let fremdErgebnis = '';
 const defaultDbDir = () => newDbDir || path.join(app.getPath('documents'), 'Orca-Buddy');
 const send = (m) => { if (win && !win.isDestroyed()) win.webContents.send('ob-event', m); };
 const toolCtx = (quelle = '') => ({ store: must(), db, project, schema, printer: cfg.printer, werkstatt: werk, status: status && { ...status, wartungszaehler: werk?.d.zaehler?.[modell()]?.liste || [] }, foto: (k) => { const f = werk?.fotoPfad(String(k)); return f && fs.existsSync(f) ? nativeImage.createFromPath(f).resize({ width: 1000 }).toJPEG(80).toString('base64') : null; }, propose: (p) => send({ type: 'proposal', proposal: { ...p, quelle } }) });
@@ -173,7 +179,7 @@ const api = {
     const base = { error: loadError, orcaDir: cfg.orcaDir, dbDir: cfg.dbDir || '', sicherung: { pfad: ort.pfad, gewaehlt: !!cfg.sicherDir, gefragt: cfg.sicherDir !== undefined }, printer: cfg.printer || '', favorites: cfg.favorites, version: app.getVersion(), schemaVersion: schema.orca,
       ki: { mode: cfg.mode, name: kiName(), modell: ANBIETER[cfg.mode] ? dienstInfo(cfg.mode).model : MODELS[cfg.model].replace(/ \(.*/, ''), bereit: kiBereit(), lokal: !!ANBIETER[cfg.mode]?.lokal, model: cfg.model, models: MODELS, exe: findClaude(cfg.claudeExe), hasKey: !!cfg.key, dienste: Object.keys(ANBIETER).map(dienstInfo), mcp: { an: !!mcp, port: mcp?.port, fehler: mcpFehler, zuletzt: mcpZuletzt } }, drucker: status, druckerFehler: statusFehler, adresse: cfg.adressen[store ? modell() : ''] || '', running: await orcaRunning().catch(() => false), warnings: [] };
     if (!store) return base;
-    return { ...base, orcaVersion: store.conf.version, warnings: store.warnings, printers: store.printers(), counts: Object.fromEntries(Object.entries(store.own).map(([k, v]) => [k, v.size])), db: !!db, befund, modell: modell(), werk: werk ? { spulen: werk.d.spulen.length, gramm: werk.d.spulen.reduce((n, x) => n + x.rest, 0), drucke: Object.keys(werk.d.drucke).length, letzter: Object.values(werk.d.drucke).reduce((l, x) => (!l || x.start > l.start ? { start: x.start, datei: x.datei, status: x.status } : l), null), rezepte: werk.d.rezepte.length, faellig: [...werk.wartung(modell()), ...(werk.d.zaehler?.[modell()]?.liste || [])].filter((w) => w.faellig).map((w) => w.name) } : null, abgleich, project: project ? { ...project.view(), dirty: projectDirty } : null };
+    return { ...base, orcaVersion: store.conf.version, warnings: store.warnings, printers: store.printers(), counts: Object.fromEntries(Object.entries(store.own).map(([k, v]) => [k, v.size])), db: !!db, befund, modell: modell(), werk: werk ? { spulen: werk.d.spulen.length, gramm: werk.d.spulen.reduce((n, x) => n + x.rest, 0), drucke: Object.keys(werk.d.drucke).length, letzter: Object.values(werk.d.drucke).reduce((l, x) => (!l || x.start > l.start ? { start: x.start, datei: x.datei, status: x.status } : l), null), rezepte: werk.d.rezepte.length, faellig: [...werk.wartung(modell()), ...(werk.d.zaehler?.[modell()]?.liste || [])].filter((w) => w.faellig).map((w) => w.name) } : null, abgleich, project: project ? projektAnsicht() : null };
   },
   running: () => orcaRunning(),
   reload: () => { reload(); },
@@ -233,6 +239,15 @@ const api = {
   projectSave: () => { if (!project) throw new Error('Kein Projekt geöffnet'); const f = project.save(); projectDirty = false; return f; },
   projectClose: () => { project = null; projectDirty = false; },
   async projectShow() { if (!project) return; const exe = await orcaExe(); if (exe) spawn(exe, [project.file], { detached: true, stdio: 'ignore' }).unref(); },
+  // Fremde Profile entfernen: erst zeigen, was drinsteckt, geschrieben wird nur eine Kopie
+  async fremdWaehlen(offen) {
+    let f = offen && project ? project.file : '';
+    if (!f) { const r = await dialog.showOpenDialog(win, { title: '3MF-Datei wählen', properties: ['openFile'], filters: [{ name: '3MF-Datei', extensions: ['3mf'] }] }); if (r.canceled) return null; f = r.filePaths[0]; }
+    const i = untersuchen(f, schema); fremdDatei = f; return i;
+  },
+  fremdWeg(werte) { if (!fremdDatei) throw new Error('Wähle zuerst eine Datei'); fremdErgebnis = bereinigen(fremdDatei, schema, { werte: !!werte }); fremdDatei = ''; return fremdErgebnis; },
+  async fremdOeffnen() { if (!fremdErgebnis) return; const exe = await orcaExe(); if (exe) spawn(exe, [fremdErgebnis], { detached: true, stdio: 'ignore' }).unref(); },
+  fremdZeigen: () => { if (fremdErgebnis) shell.showItemInFolder(fremdErgebnis); },
   async orcaStart() { const exe = await orcaExe(); if (exe) spawn(exe, [], { detached: true, stdio: 'ignore' }).unref(); },
   // Höflich schließen, wie ein Klick auf das X: Orca fragt selbst nach ungespeicherten Änderungen
   async orcaClose() {

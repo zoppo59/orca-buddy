@@ -53,7 +53,7 @@ function drawNav() {
   const s = S.state; const c = { ...s.counts, spulen: s.werk?.spulen }; const rot = { wartung: s.werk?.faellig.length, start: s.befund?.length };
   const punkt = (k) => el('button', { class: S.view === k ? 'on' : '', title: VIEWS[k], 'aria-current': S.view === k ? 'page' : null, onclick: () => go(k) }, zeichen(k), el('span', { class: 'grow' }, VIEWS[k]), rot[k] ? el('span', { class: 'n rot', title: 'Hier gibt es etwas zu tun' }, String(rot[k])) : c[k] ? el('span', { class: 'n' }, String(c[k])) : null);
   const liste = el('div', { class: 'liste' }, el('div', { class: 'f-start' }, punkt('start')), BEREICHE.map(([b, t, v]) => el('div', { class: `f-${b}`, role: 'group', 'aria-label': t }, el('h2', {}, t), v.map(punkt)))); const oben = $('#nav .liste')?.scrollTop || 0;
-  $('#nav').replaceChildren(el('h1', {}, 'Orca-Buddy'), liste,
+  $('#nav').replaceChildren(el('h1', {}, 'Orca-Buddy ', el('span', { class: 'beta', title: 'Noch nicht ausgereift' }, 'Beta')), liste,
     el('div', { class: 'fuss' }, s.printers ? el('label', {}, 'Drucker und Düse', el('select', { onchange: async (e) => { await call('setPrinter', e.target.value); await refresh(); } },
       s.printers.map((p) => el('option', { value: p.name, selected: p.name === s.printer }, `${p.nozzle} mm · ${p.user ? 'eigenes: ' : ''}${p.name}`)))) : null,
     el('div', { class: 'st' }, el('span', { class: 'dot', style: { background: s.running ? 'var(--y)' : 'var(--g)' } }), s.running ? 'Orca ist offen' : 'Orca ist geschlossen'),
@@ -264,13 +264,16 @@ const RENDER = {
   process: () => profiles('process', 'Druckprofile', 'Schichten, Wände, Füllung, Stützen und Geschwindigkeit. In Orca heißt das „Prozess“.'),
   machine: () => profiles('machine', 'Drucker & Düsen', 'In Orca ist jede Düsengröße ein eigenes Druckerprofil. Weitere Drucker richtest du in Orca ein, danach auf der Übersicht „Neu einlesen“.'),
   async project() {
+    const fremd = (offen) => act(async () => { if (offen && S.state.project.dirty) throw new Error('Speichere zuerst deine Änderungen am Projekt'); const i = await call('fremdWaehlen', offen); if (i) fremdDlg(i); });
     const p = S.state.project; const open = el('button', { class: p ? '' : 'pri', onclick: act(async () => { if (p?.dirty) throw new Error('Speichere oder schließe erst das offene Projekt'); if (await call('projectOpen')) { S.object = null; await refresh(); } }) }, 'Projekt öffnen');
-    if (!p) return [head('Projekt & Objekte', 'Öffne eine 3MF-Datei, die du in Orca als Projekt gespeichert hast. Dann kannst du jedem Objekt eigene Werte geben, zum Beispiel mehr Wände nur für einen Haken.'), open];
+    if (!p) return [head('Projekt & Objekte', 'Öffne eine 3MF-Datei, die du in Orca als Projekt gespeichert hast. Dann kannst du jedem Objekt eigene Werte geben, zum Beispiel mehr Wände nur für einen Haken.'), open,
+      el('div', { class: 'card', style: { marginTop: '24px' } }, el('h3', {}, 'Modell von einer Plattform geladen?'), el('div', {}, 'Heruntergeladene 3MF-Dateien bringen oft Drucker, Druckprofil und Filamente ihres Erstellers mit. Orca-Buddy legt eine Kopie ohne diese Profile an. Dann gelten in Orca deine eigenen.'), el('div', { class: 'row' }, el('button', { onclick: fremd(false) }, 'Fremde Profile entfernen')))];
     const o = p.objects.find((x) => x.id === S.object) || null; const wrap = (m, from) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { value: v, from }]));
     const base = wrap(p.process, 'Projekt'); const own = o ? o.values : Object.fromEntries(p.changed.filter((k) => k in p.process).map((k) => [k, p.process[k]]));
     const src = { kind: 'process', editable: true, objectOnly: !!o, resetText: 'Entfernen', values: o ? { ...base, ...wrap(o.values, o.name) } : base, own, inherited: o ? base : {}, pending: {},
       change: async (k, v) => { await call('projectApply', [{ object: o ? o.id : null, values: { [k]: v } }]); await refresh(); } };
     return [head(p.name, `Druckprofil: ${p.presets.process} · Drucker: ${p.presets.machine}`, open, el('button', { onclick: act(async () => { if (p.dirty) await saveProject(); await call('projectShow'); }) }, 'In Orca öffnen'), el('button', { onclick: () => { const c = async () => { await call('projectClose'); await refresh(); }; if (p.dirty) modal('Änderungen verwerfen?', el('p', {}, 'Im Projekt gibt es ungespeicherte Änderungen.'), [['Zurück'], ['Verwerfen', c, true]]); else act(c)(); } }, 'Schließen')),
+      p.fremd.length ? el('p', { class: 'note' }, `Dieses Projekt nutzt Profile, die du nicht hast: ${p.fremd.join(', ')}. `, el('button', { class: 'link', onclick: fremd(true) }, 'Fremde Profile entfernen')) : null,
       el('div', { class: 'split' }, el('div', { class: 'plist' }, el('button', { class: o ? '' : 'on', onclick: () => { S.object = null; draw(); } }, 'Ganzes Projekt'), el('h4', {}, `Objekte (${p.objects.length})`),
         p.objects.map((x) => el('button', { class: x === o ? 'on' : '', onclick: () => { S.object = x.id; draw(); } }, x.name, el('div', { class: 'small mute' }, Object.keys(x.values).length ? `${Object.keys(x.values).length} eigene Werte` : 'wie Projekt')))),
       el('div', {}, el('h3', {}, o ? o.name : 'Ganzes Projekt'), el('p', { class: 'sub' }, o ? 'Eigene Werte dieses Objekts gehen vor. Alles andere gilt wie im Projekt.' : 'Gilt nur in dieser Datei, deine Druckprofile bleiben unverändert.'), editor(src)))];
@@ -281,6 +284,18 @@ const RENDER = {
       b.length ? el('table', {}, el('tr', {}, el('th', {}, 'Zeitpunkt'), el('th', {}, 'Was'), el('th', {})), b.slice(0, 200).map((x) => el('tr', {}, el('td', { style: { whiteSpace: 'nowrap' } }, new Date(x.date).toLocaleString('de-DE')), el('td', {}, x.note), el('td', {}, el('button', { onclick: () => modal('Diesen Stand zurückholen?', el('p', {}, x.note), [['Abbrechen'], ['Zurückholen', async () => { await call('restore', x.id); S.pending.clear(); await refresh(); toast('Der alte Stand ist zurück.'); }, true]]) }, 'Zurückholen'))))) : el('p', { class: 'mute' }, 'Noch keine Sicherungen. Die erste entsteht, sobald du etwas änderst.'), await tagesKarte()];
   },
 };
+function fremdDlg(i) {
+  if (!i.profile && !i.werte && !i.schichten) return modal('Nichts zu entfernen', el('p', {}, `In „${i.name}“ stecken keine Profile oder Werte, die Orca übernehmen würde. Du kannst die Datei direkt öffnen.`), [['Schließen']]);
+  const zeile = (t, w) => (w ? el('tr', {}, el('td', { class: 'mute' }, t), el('td', {}, w)) : null); const box = el('input', { type: 'checkbox', checked: true }); const hatWerte = i.werte || i.schichten;
+  const verlust = [i.platten > 1 ? `Die Aufteilung auf ${i.platten} Druckplatten geht verloren. Ordne die Objekte in Orca neu an.` : '', i.farben ? 'Die Filamentfarben des Erstellers fallen weg. Welcher Teil welche Filamentnummer hat, bleibt erhalten.' : '', i.modifikatoren ? 'Modifikatoren und Stützblocker bleiben erhalten, denn sie gehören zum Modell.' : ''].filter(Boolean);
+  modal('Fremde Profile entfernen', [el('p', {}, `In „${i.name}“ steckt:`),
+    el('table', {}, zeile('Erstellt mit', i.programm), zeile('Drucker', i.drucker), zeile('Druckprofil', i.prozess), zeile('Filamente', i.filamente.join(', ')), zeile('Fertiger Druckcode', i.gcode ? 'ja' : ''), zeile('Eigene Werte an Objekten', i.werte ? String(i.werte) : ''), zeile('Eigene Schichthöhen', i.schichten ? 'ja' : '')),
+    hatWerte ? el('label', { class: 'ankreuz' }, box, el('span', {}, 'Auch Werte an einzelnen Objekten entfernen. Abschalten, wenn der Ersteller sie empfiehlt, zum Beispiel mehr Wände an einem Haken.')) : null,
+    verlust.map((v) => el('p', { class: 'small mute' }, v)), el('p', { class: 'small mute' }, 'Dein Original bleibt unverändert. Die Kopie liegt daneben.')],
+  [['Abbrechen'], ['Kopie ohne Profile anlegen', async () => {
+    const f = await call('fremdWeg', box.checked); setTimeout(() => modal('Fertig', [el('p', {}, el('code', {}, f)), el('p', {}, 'Wähle in Orca vor dem Slicen deinen Drucker, dein Druckprofil und dein Filament.')], [['Schließen'], ['Im Ordner zeigen', () => call('fremdZeigen')], ['In Orca öffnen', () => call('fremdOeffnen'), true]]), 0);
+  }, true]]);
+}
 async function saveProject() { const f = await call('projectSave'); await refresh(); toast(`Gespeichert: ${f}`); }
 
 // ---------- Gespräch mit der KI

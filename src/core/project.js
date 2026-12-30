@@ -98,4 +98,4 @@ class Project {
     return target;
   }
 }
-module.exports = { Project };
+module.exports = { Project, MODEL, PROJECT, META, eachObject, unesc };

@@ -1,6 +1,17 @@
 # Versionen
 
-Die neueste Version steht oben. Die Bilder sind mit der jeweiligen Version aufgenommen und zeigen erfundene Beispieldaten.
+Orca-Buddy ist eine Beta, also noch nicht ausgereift. Die neueste Version steht oben. Die Bilder sind mit der jeweiligen Version aufgenommen und zeigen erfundene Beispieldaten.
+
+## 0.5.3 – 30.12.2026
+
+**Fremde Profile entfernen**
+
+- Heruntergeladene 3MF-Dateien bringen oft Drucker, Druckprofil und Filamente ihres Erstellers mit. Unter „Projekt & Objekte“ legt Orca-Buddy eine Kopie ohne diese Profile an, dann gelten in Orca deine eigenen. Das Original bleibt unverändert.
+- Vorher zeigt Orca-Buddy, was in der Datei steckt. Werte an einzelnen Objekten entfernst du auf Wunsch mit. Modifikatoren und Stützblocker bleiben.
+- Orca-Buddy ist jetzt als Beta gekennzeichnet.
+- Beim Öffnen eines Projekts weist Orca-Buddy auf Profile hin, die du nicht hast.
+
+![Übersicht der fremden Profile vor dem Entfernen](docs/bilder/0.5.3-fremde-profile.png)
 
 ## 0.5.2 – 30.12.2026
 
