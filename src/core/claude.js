@@ -1,12 +1,11 @@
 'use strict';
 // Zwei Wege zu Claude: über das installierte Claude Code (Claude-Abo) oder über einen eigenen API-Schlüssel.
-const http = require('node:http');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { TOOLS, SYSTEM, alsInhalt } = require('./tools');
+const { startMcp } = require('./mcp');
 
 // ---------- Weg 1: API-Schlüssel
 class ApiChat {
@@ -47,43 +46,24 @@ class ApiChat {
       this.messages.length = start; // unvollständige Runde verwerfen, damit das Gespräch gültig bleibt
       const A = this.Anthropic;
       if (signal?.aborted) throw new Error('Angehalten');
-      if (e instanceof A.AuthenticationError) throw new Error('Der API-Schlüssel wird nicht angenommen. Prüfe ihn in den Einstellungen.');
+      if (e instanceof A.AuthenticationError) throw new Error('Der API-Schlüssel wird nicht angenommen. Prüfe ihn unter „KI-Assistent“.');
       if (e instanceof A.RateLimitError) throw new Error('Das Anfragelimit ist erreicht. Bitte kurz warten.');
       if (e instanceof A.APIConnectionError) throw new Error('Keine Verbindung zu Claude. Ist das Internet da?');
       throw e;
     }
   }
+  // Kostenlose Abfrage, die nur den Schlüssel und das Modell prüft
+  async pruefen() {
+    const A = this.Anthropic;
+    try { await this.client.models.retrieve(this.model); } catch (e) {
+      if (e instanceof A.AuthenticationError || e instanceof A.PermissionDeniedError) throw new Error('Der API-Schlüssel wird nicht angenommen.');
+      if (e instanceof A.APIConnectionError) throw new Error('Keine Verbindung zu Claude. Ist das Internet da?'); throw e;
+    }
+  }
   close() {}
 }
 
-// ---------- Weg 2: Claude Code. Es erreicht unsere Werkzeuge über einen kleinen Dienst, der nur auf diesem
-// Rechner lauscht und einen Zufallsschlüssel verlangt (MCP, die Steckdose für Claude-Werkzeuge).
-function startMcp(run, onTool) {
-  const token = crypto.randomBytes(24).toString('hex');
-  const server = http.createServer((req, res) => {
-    const end = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(body ? JSON.stringify(body) : ''); };
-    if (req.headers.authorization !== `Bearer ${token}`) return end(401);
-    if (req.method !== 'POST') return end(405);
-    let data = '';
-    req.setEncoding('utf8');
-    req.on('data', (c) => { data += c; if (data.length > 2e6) req.destroy(); });
-    req.on('end', () => {
-      let m; try { m = JSON.parse(data); } catch { return end(400); }
-      if (m.id === undefined) return end(202);
-      const ok = (result) => end(200, { jsonrpc: '2.0', id: m.id, result });
-      if (m.method === 'initialize') return ok({ protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'orcabuddy', version: '1' } });
-      if (m.method === 'ping') return ok({});
-      if (m.method === 'tools/list') return ok({ tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema })) });
-      if (m.method === 'tools/call') {
-        onTool(m.params.name);
-        try { return ok({ content: alsInhalt(run(m.params.name, m.params.arguments || {}), true) }); } catch (e) { return ok({ content: [{ type: 'text', text: e.message }], isError: true }); }
-      }
-      return end(200, { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'unbekannt' } });
-    });
-  });
-  return new Promise((resolve, reject) => { server.on('error', reject); server.listen(0, '127.0.0.1', () => resolve({ server, token, port: server.address().port })); });
-}
-
+// ---------- Weg 2: Claude Code. Es erreicht unsere Werkzeuge über einen kleinen Dienst auf diesem Rechner (mcp.js).
 function findClaude(custom) {
   const home = os.homedir(); const win = process.platform === 'win32';
   const list = [custom, path.join(home, '.local', 'bin', win ? 'claude.exe' : 'claude')];
@@ -147,4 +127,4 @@ class CodeChat {
   close() { this.mcp?.server.close(); this.mcp = null; }
 }
 
-module.exports = { ApiChat, CodeChat, findClaude, startMcp };
+module.exports = { ApiChat, CodeChat, findClaude };

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, nativeImage, clipboard } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
@@ -13,6 +13,8 @@ const { Waechter } = require('./core/waechter');
 const { Werkstatt, DATEI: WERK_FILE } = require('./core/werkstatt');
 const { etiketten, FORMATE } = require('./core/etiketten');
 const { ApiChat, CodeChat, findClaude } = require('./core/claude');
+const { ANBIETER, FreierChat, modelle, testen, pruefeUrl } = require('./core/ki');
+const { startMcp } = require('./core/mcp');
 
 const run = promisify(execFile);
 const DATA = path.join(__dirname, '..', 'data');
@@ -28,7 +30,7 @@ const MODELS = { 'claude-opus-5-6': 'Claude Opus 5.6 (gründlich)', 'claude-sonn
 
 function loadCfg() {
   try { cfg = JSON.parse(fs.readFileSync(cfgFile(), 'utf8')); } catch { cfg = {}; }
-  cfg.orcaDir ||= path.join(app.getPath('appData'), 'OrcaSlicer'); cfg.model = MODELS[cfg.model] ? cfg.model : 'claude-opus-5-6'; cfg.mode ||= 'code'; cfg.favorites ||= {}; cfg.adressen ||= {};
+  cfg.orcaDir ||= path.join(app.getPath('appData'), 'OrcaSlicer'); cfg.model = MODELS[cfg.model] ? cfg.model : 'claude-opus-5-6'; cfg.mode = ['code', 'api'].includes(cfg.mode) || ANBIETER[cfg.mode] ? cfg.mode : 'code'; cfg.favorites ||= {}; cfg.adressen ||= {}; cfg.dienste ||= {};
 }
 function saveCfg() { fs.mkdirSync(path.dirname(cfgFile()), { recursive: true }); writeAtomic(cfgFile(), JSON.stringify(cfg, null, 1)); }
 
@@ -117,17 +119,46 @@ const hasDb = (dir) => [HTML_K2, HTML_NEU, DB_FILE].some((f) => fs.existsSync(pa
 let newDbDir = '';
 const defaultDbDir = () => newDbDir || path.join(app.getPath('documents'), 'Orca-Buddy');
 const send = (m) => { if (win && !win.isDestroyed()) win.webContents.send('ob-event', m); };
-const toolCtx = () => ({ store: must(), db, project, schema, printer: cfg.printer, werkstatt: werk, status: status && { ...status, wartungszaehler: werk?.d.zaehler?.[modell()]?.liste || [] }, foto: (k) => { const f = werk?.fotoPfad(String(k)); return f && fs.existsSync(f) ? nativeImage.createFromPath(f).resize({ width: 1000 }).toJPEG(80).toString('base64') : null; }, propose: (p) => send({ type: 'proposal', proposal: p }) });
+const toolCtx = (quelle = '') => ({ store: must(), db, project, schema, printer: cfg.printer, werkstatt: werk, status: status && { ...status, wartungszaehler: werk?.d.zaehler?.[modell()]?.liste || [] }, foto: (k) => { const f = werk?.fotoPfad(String(k)); return f && fs.existsSync(f) ? nativeImage.createFromPath(f).resize({ width: 1000 }).toJPEG(80).toString('base64') : null; }, propose: (p) => send({ type: 'proposal', proposal: { ...p, quelle } }) });
 const resetChat = () => { abort?.abort(); chat?.close(); chat = null; };
+// ---------- KI: Claude, andere Anbieter, lokale Modelle
+const geheim = (t) => { if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows bietet gerade keine verschlüsselte Ablage an'); return safeStorage.encryptString(t.trim()).toString('base64'); };
+const offen = (t) => { try { return safeStorage.decryptString(Buffer.from(t, 'base64')); } catch { throw new Error('Der gespeicherte API-Schlüssel ist nicht mehr lesbar. Bitte trage ihn neu ein.'); } };
+const dienstInfo = (id) => { const a = ANBIETER[id]; const d = cfg.dienste[id] || {}; return { id, name: d.name || a.name, kurz: a.kurz, url: d.url || a.url, standard: a.url, lokal: !!a.lokal, frei: !!a.frei, schluessel: a.schluessel || '', seite: a.seite || '', model: d.model || '', hasKey: !!d.key }; };
+function dienst(id) {
+  if (!ANBIETER[id]) throw new Error('Unbekannter Anbieter'); const i = dienstInfo(id);
+  if (!i.url) throw new Error('Trage zuerst die Adresse des Dienstes ein');
+  if (!i.hasKey && i.schluessel) throw new Error(`Trage zuerst deinen API-Schlüssel für ${i.name} ein`);
+  return { name: i.name, url: i.url, key: i.hasKey ? offen(cfg.dienste[id].key) : '' };
+}
+const kiName = () => (ANBIETER[cfg.mode] ? dienstInfo(cfg.mode).name : 'Claude');
+const kiBereit = () => { if (cfg.mode === 'code') return !!findClaude(cfg.claudeExe); if (cfg.mode === 'api') return !!cfg.key; const i = dienstInfo(cfg.mode); return !!(i.url && i.model && (i.hasKey || !i.schluessel)); };
+
+// Zugang für andere KI-Programme (MCP). Nur an, wenn der Mensch ihn einschaltet, und nur auf diesem Rechner.
+let mcp = null; let mcpFehler = ''; let mcpZuletzt = null;
+const mcpDatei = () => path.join(app.getPath('userData'), 'mcp-zugang.json');
+async function mcpAn(erneuern) {
+  mcpAus(false); let alt = {}; try { alt = JSON.parse(fs.readFileSync(mcpDatei(), 'utf8')); } catch { /* erster Start */ }
+  const wunsch = { port: cfg.mcpPort || 47821, token: (!erneuern && alt.token) || undefined };
+  const tun = (n, i, wer) => runTool(toolCtx(wer || 'einem verbundenen KI-Programm'), n, i);
+  const melden = (name, wer) => { mcpZuletzt = { name: wer, am: new Date().toISOString() }; send({ type: 'mcp', tool: name, zuletzt: mcpZuletzt }); };
+  try { mcp = await startMcp(tun, melden, wunsch).catch((e) => { if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e; return startMcp(tun, melden, { ...wunsch, port: 0 }); }); } catch (e) { mcpFehler = e.message; throw e; }
+  mcpFehler = ''; fs.mkdirSync(path.dirname(mcpDatei()), { recursive: true }); fs.writeFileSync(mcpDatei(), JSON.stringify({ port: mcp.port, token: mcp.token }), { mode: 0o600 });
+  cfg.mcpPort = mcp.port; cfg.mcp = true; saveCfg();
+}
+function mcpAus(weg = true) { mcp?.server.close(); mcp?.server.closeAllConnections(); mcp = null; if (weg) { fs.rmSync(mcpDatei(), { force: true }); cfg.mcp = false; saveCfg(); } }
+const mcpText = (art) => (art === 'http'
+  ? { 'orca-buddy': { type: 'http', url: `http://127.0.0.1:${mcp.port}/mcp`, headers: { Authorization: `Bearer ${mcp.token}` } } }
+  : { 'orca-buddy': { command: process.execPath, args: [path.join(__dirname, 'bruecke.js'), mcpDatei()], env: { ELECTRON_RUN_AS_NODE: '1' } } });
 const refreshDb = (note) => { if (db) { db.save(note); } };
 
 const api = {
   schema: () => schema,
   async state() {
     const base = { error: loadError, orcaDir: cfg.orcaDir, dbDir: cfg.dbDir || '', printer: cfg.printer || '', favorites: cfg.favorites, version: app.getVersion(), schemaVersion: schema.orca,
-      claude: { mode: cfg.mode, model: cfg.model, models: MODELS, exe: findClaude(cfg.claudeExe), hasKey: !!cfg.key }, drucker: status, adresse: cfg.adressen[store ? modell() : ''] || '', running: await orcaRunning().catch(() => false), warnings: [] };
+      ki: { mode: cfg.mode, name: kiName(), modell: ANBIETER[cfg.mode] ? dienstInfo(cfg.mode).model : MODELS[cfg.model].replace(/ \(.*/, ''), bereit: kiBereit(), lokal: !!ANBIETER[cfg.mode]?.lokal, model: cfg.model, models: MODELS, exe: findClaude(cfg.claudeExe), hasKey: !!cfg.key, dienste: Object.keys(ANBIETER).map(dienstInfo), mcp: { an: !!mcp, port: mcp?.port, fehler: mcpFehler, zuletzt: mcpZuletzt } }, drucker: status, druckerFehler: statusFehler, adresse: cfg.adressen[store ? modell() : ''] || '', running: await orcaRunning().catch(() => false), warnings: [] };
     if (!store) return base;
-    return { ...base, orcaVersion: store.conf.version, warnings: store.warnings, printers: store.printers(), counts: Object.fromEntries(Object.entries(store.own).map(([k, v]) => [k, v.size])), db: !!db, befund, modell: modell(), werk: werk ? { spulen: werk.d.spulen.length, faellig: [...werk.wartung(modell()), ...(werk.d.zaehler?.[modell()]?.liste || [])].filter((w) => w.faellig).map((w) => w.name) } : null, abgleich, project: project ? { ...project.view(), dirty: projectDirty } : null };
+    return { ...base, orcaVersion: store.conf.version, warnings: store.warnings, printers: store.printers(), counts: Object.fromEntries(Object.entries(store.own).map(([k, v]) => [k, v.size])), db: !!db, befund, modell: modell(), werk: werk ? { spulen: werk.d.spulen.length, gramm: werk.d.spulen.reduce((n, x) => n + x.rest, 0), drucke: Object.keys(werk.d.drucke).length, letzter: Object.values(werk.d.drucke).reduce((l, x) => (!l || x.start > l.start ? { start: x.start, datei: x.datei, status: x.status } : l), null), rezepte: werk.d.rezepte.length, faellig: [...werk.wartung(modell()), ...(werk.d.zaehler?.[modell()]?.liste || [])].filter((w) => w.faellig).map((w) => w.name) } : null, abgleich, project: project ? { ...project.view(), dirty: projectDirty } : null };
   },
   running: () => orcaRunning(),
   reload: () => { reload(); },
@@ -244,25 +275,44 @@ const api = {
   wartungWeg: (id) => mustWerk().wartungWeg(id),
   backupFolder: () => shell.openPath(must().backupDir),
   setClaude(o) {
-    if (o.mode === 'api' || o.mode === 'code') cfg.mode = o.mode;
+    if (['api', 'code'].includes(o.mode) || ANBIETER[o.mode]) cfg.mode = o.mode;
     if (MODELS[o.model]) cfg.model = o.model;
-    if (typeof o.key === 'string') {
-      if (!o.key) delete cfg.key;
-      else { if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows bietet gerade keine verschlüsselte Ablage an'); cfg.key = safeStorage.encryptString(o.key.trim()).toString('base64'); }
-    }
+    if (typeof o.key === 'string') { if (o.key) cfg.key = geheim(o.key); else delete cfg.key; }
     saveCfg(); resetChat();
   },
+  // o: { url?, key?, model?, name? }. Ein Schlüssel gilt nur für die Adresse, für die er eingegeben wurde.
+  setDienst(id, o) {
+    if (!ANBIETER[id]) throw new Error('Unbekannter Anbieter'); const d = { ...cfg.dienste[id] }; const a = ANBIETER[id];
+    if (typeof o.url === 'string' && (a.frei || a.lokal)) { const neu = o.url.trim() ? pruefeUrl(o.url) : a.url; const alt = d.url || a.url; if (alt && (!neu || new URL(alt).origin !== new URL(neu).origin)) { delete d.key; d.model = ''; } d.url = neu; }
+    if (typeof o.name === 'string' && a.frei) d.name = o.name.trim().slice(0, 40);
+    if (typeof o.key === 'string') { if (o.key.trim()) d.key = geheim(o.key); else delete d.key; }
+    if (typeof o.model === 'string') d.model = o.model.trim().slice(0, 200);
+    cfg.dienste[id] = d; saveCfg(); if (cfg.mode === id) resetChat();
+  },
+  dienstModelle: (id) => modelle(dienst(id)),
+  async kiTesten() {
+    if (ANBIETER[cfg.mode]) { const i = dienstInfo(cfg.mode); const d = dienst(cfg.mode); if (!i.model) throw new Error('Wähle zuerst ein Modell aus'); const r = await testen(d, i.model); return r.werkzeuge ? { ok: true, text: `${i.name} antwortet, und das Modell kann deine Profile lesen.` } : { ok: false, text: 'Das Modell antwortet, benutzt aber keine Werkzeuge. Es kann deine Profile deshalb nicht zuverlässig lesen. Probier ein anderes.' }; }
+    if (cfg.mode === 'api') { if (!cfg.key) throw new Error('Trage zuerst einen API-Schlüssel ein'); const c = new ApiChat({ apiKey: offen(cfg.key), model: cfg.model }); await c.pruefen(); return { ok: true, text: 'Claude nimmt den Schlüssel an.' }; }
+    const exe = findClaude(cfg.claudeExe); if (!exe) throw new Error('Claude Code ist auf diesem Rechner nicht zu finden'); const { stdout } = await run(`"${exe}"`, ['--version'], { windowsHide: true, shell: true, timeout: 30000 }); return { ok: true, text: `Claude Code ${stdout.trim().split(' ')[0]} ist da. Ob du angemeldet bist, zeigt sich bei der ersten Frage.` };
+  },
+  linkOeffnen: (id) => { const a = ANBIETER[id]; const u = id === 'claude' ? 'https://platform.claude.com/settings/keys' : a?.schluessel || a?.seite; if (u) shell.openExternal(u); },
+  mcpSchalten: async (an) => { if (an) await mcpAn(false); else mcpAus(); },
+  mcpErneuern: () => mcpAn(true),
+  mcpKopieren: (art) => { if (!mcp) throw new Error('Schalte den Zugang zuerst ein'); clipboard.writeText(JSON.stringify({ mcpServers: mcpText(art) }, null, 2)); },
   async chatSend(text) {
     must();
-    if (abort) throw new Error('Claude antwortet noch');
+    if (abort) throw new Error('Die KI antwortet noch');
     const tool = (n, i) => runTool(toolCtx(), n, i);
     if (!chat) {
-      if (cfg.mode === 'api') {
-        if (!cfg.key) throw new Error('Trage in den Einstellungen zuerst einen API-Schlüssel ein oder wähle Claude Code.');
-        chat = new ApiChat({ apiKey: safeStorage.decryptString(Buffer.from(cfg.key, 'base64')), model: cfg.model, run: tool });
+      if (ANBIETER[cfg.mode]) {
+        const model = dienstInfo(cfg.mode).model; const d = dienst(cfg.mode); if (!model) throw new Error('Wähle unter „KI-Assistent“ zuerst ein Modell aus.');
+        chat = new FreierChat({ dienst: d, model, run: tool });
+      } else if (cfg.mode === 'api') {
+        if (!cfg.key) throw new Error('Trage unter „KI-Assistent“ zuerst einen API-Schlüssel ein oder wähle einen anderen Weg.');
+        chat = new ApiChat({ apiKey: offen(cfg.key), model: cfg.model, run: tool });
       } else {
         const exe = findClaude(cfg.claudeExe);
-        if (!exe) throw new Error('Claude Code ist auf diesem Rechner nicht zu finden. In den Einstellungen steht, wie du es einrichtest.');
+        if (!exe) throw new Error('Claude Code ist auf diesem Rechner nicht zu finden. Unter „KI-Assistent“ steht, wie du es einrichtest.');
         chat = new CodeChat({ exe, model: cfg.model, run: tool, workDir: path.join(app.getPath('userData'), 'Claude') });
       }
     }
@@ -300,6 +350,7 @@ app.whenReady().then(() => {
   });
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   setTimeout(() => sync().catch(() => {}), 2000);
+  if (cfg.mcp) mcpAn(false).catch(() => {});
   setInterval(() => { if (store) sync().catch(() => {}); }, 5 * 60e3);
   setInterval(() => { const n = JSON.stringify(befund); wache(); if (JSON.stringify(befund) !== n) send({ type: 'befund' }); }, 10 * 60e3);
 });

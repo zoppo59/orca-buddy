@@ -217,8 +217,10 @@ class OrcaStore {
 
   // Sichert die betroffenen Dateien in einen Ordner mit Zeitstempel. files: absolute Pfade.
   backup(files, note) {
-    const id = stamp(); const dir = path.join(this.backupDir, id);
-    fs.mkdirSync(dir, { recursive: true });
+    // Zwei Sicherungen in derselben Millisekunde dürfen sich nicht überschreiben
+    fs.mkdirSync(this.backupDir, { recursive: true });
+    let id = stamp(); while (fs.existsSync(path.join(this.backupDir, id))) id = stamp();
+    const dir = path.join(this.backupDir, id); fs.mkdirSync(dir);
     const items = files.map((f, i) => {
       const there = fs.existsSync(f);
       if (there) fs.copyFileSync(f, path.join(dir, String(i)));

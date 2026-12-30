@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'); const assert = require('node:assert/strict'); const fs = require('node:fs'); const path = require('node:path');
 const { welt, dreimf, schema } = require('./helfer'); const { OrcaStore } = require('../src/core/orca'); const { FilamentDb, HTML_NEU: HTML, STOCK } = require('../src/core/filamentdb');
-const { Project } = require('../src/core/project'); const { runTool, TOOLS } = require('../src/core/tools'); const { ApiChat, startMcp } = require('../src/core/claude');
+const { Project } = require('../src/core/project'); const { runTool, TOOLS } = require('../src/core/tools'); const { ApiChat } = require('../src/core/claude'); const { startMcp } = require('../src/core/mcp');
 const { ableiten } = require('../src/core/ableiten');
 const DATA = path.join(__dirname, '..', 'data');
 

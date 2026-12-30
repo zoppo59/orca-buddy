@@ -14,7 +14,7 @@ const jaNein = (titel, frage, knopf, fn) => modal(titel, el('p', {}, frage), [['
 async function nebenbei(m) {
   if (!S.state) return; S.state = await call('state'); drawNav();
   const tippt = $('#main').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-  if (!tippt && !$('#dlg').open && (['verlauf', 'spulen', 'wartung'].includes(S.view) || (S.view === 'start' && (m.type === 'befund' || m.neu)))) draw();
+  if (!tippt && !$('#dlg').open && (['verlauf', 'spulen', 'wartung'].includes(S.view) || S.view === 'start')) draw();
 }
 
 // ---------- Profilwächter
@@ -27,7 +27,7 @@ function befundListe(liste, holen) {
 function befundKarte(liste) {
   if (!liste.length) return null; const fehlt = liste.filter((b) => b.art === 'fehlt').length; const rest = liste.length - fehlt;
   const ok = (ids) => act(async () => { await call('waechterOk', ids); await refresh(); });
-  return el('div', { class: 'card', style: { marginBottom: '14px' } }, el('h3', {}, 'Profilwächter'), el('div', {}, [fehlt ? `${fehlt} ${fehlt === 1 ? 'Profil fehlt' : 'Profile fehlen'}` : '', rest ? `${rest} ${rest === 1 ? 'Profil wurde' : 'Profile wurden'} außerhalb von Orca-Buddy geändert` : ''].filter(Boolean).join(', '), '. Warst du das in Orca selbst, ist alles in Ordnung.'),
+  return el('div', { class: 'card warnend' }, el('h3', {}, 'Profilwächter'), el('div', {}, [fehlt ? `${fehlt} ${fehlt === 1 ? 'Profil fehlt' : 'Profile fehlen'}` : '', rest ? `${rest} ${rest === 1 ? 'Profil wurde' : 'Profile wurden'} außerhalb von Orca-Buddy geändert` : ''].filter(Boolean).join(', '), '. Warst du das in Orca selbst, ist alles in Ordnung.'),
     befundListe(liste, (b) => [el('button', { onclick: act(async () => { await call('waechterHolen', b.id); await refresh(); toast('Der letzte bekannte Stand ist zurück.'); }) }, 'Zurückholen'), el('button', { onclick: ok([b.id]) }, 'In Ordnung')]),
     liste.length > 1 ? el('div', {}, el('button', { onclick: ok(liste.map((b) => b.id)) }, 'Alles in Ordnung')) : null);
 }
@@ -41,8 +41,8 @@ async function tagesKarte() {
   return el('div', {}, el('div', { class: 'grp' }, 'Tagessicherungen aller Profile'), el('p', { class: 'sub' }, 'Einmal am Tag, die letzten 30 Tage. Ein Klick zeigt, was sich seitdem geändert hat.'), el('div', { class: 'row' }, tage.map((t) => el('button', { onclick: zeigen(t) }, new Date(`${t}T12:00`).toLocaleDateString('de-DE')))));
 }
 function druckerAdresse(s) {
-  const i = el('input', { value: s.adresse, placeholder: 'aus dem Druckerprofil in Orca', 'aria-label': 'Adresse des Druckers', style: { width: '320px' } });
-  return el('div', {}, el('div', { class: 'grp' }, 'Verbindung zum Drucker'), el('p', { class: 'sub' }, `Gilt für ${s.modell}. Leer lassen, wenn die Adresse schon im Druckerprofil steht. Es geht jeder Drucker mit Moonraker, das ist der Dienst hinter Fluidd und Mainsail. Orca-Buddy liest dort nur.`), el('div', { class: 'row' }, i, el('button', { onclick: act(async () => { await call('druckerAdresse', i.value); await refresh(); const r = await call('druckerStatus'); toast(r.status ? 'Drucker gefunden' : r.fehler); }) }, 'Speichern und testen')));
+  const i = el('input', { value: s.adresse, placeholder: 'aus dem Druckerprofil in Orca', 'aria-label': 'Adresse des Druckers' });
+  return [el('div', { class: 'grp' }, 'Verbindung zum Drucker'), zeile(`Adresse von ${s.modell || 'deinem Drucker'}`, 'Leer lassen, wenn die Adresse schon im Druckerprofil steht. Es geht jeder Drucker mit Moonraker, das ist der Dienst hinter Fluidd und Mainsail. Orca-Buddy liest dort nur.', i, el('button', { onclick: act(async () => { await call('druckerAdresse', i.value); await refresh(); const r = await call('druckerStatus'); toast(r.status ? 'Drucker gefunden' : r.fehler); }) }, 'Speichern und testen'))];
 }
 
 // ---------- Druckerstatus
@@ -70,7 +70,6 @@ function statusKarten({ status: s, fehler, filamente = [], bild }) {
   s.cfs.einheiten.map((e) => el('div', { class: 'card', style: { marginBottom: '12px' } }, el('div', { class: 'row' }, el('h3', { class: 'grow' }, e.name), el('span', { class: 'mute small' }, [e.temperatur !== null && e.temperatur >= 0 ? grad(e.temperatur) : '', e.feuchte !== null && e.feuchte >= 0 ? `${e.feuchte} % Luftfeuchte` : '', e.version ? `Firmware ${e.version}` : ''].filter(Boolean).join(' · '))), el('div', { class: 'faecher' }, e.faecher.map(fach)))), s.cfs.aussen ? el('div', { class: 'card' }, el('h3', {}, 'Spule außen am Drucker'), el('div', { class: 'faecher' }, fach(s.cfs.aussen))) : null];
 }
 
-const druckerZeile = (s) => (s ? el('div', { class: 'card', style: { marginBottom: '14px' } }, el('div', { class: 'row' }, el('div', { class: 'grow' }, el('b', {}, s.druckt ? kurz(s.datei) : `Der Drucker ist ${ZUSTAND[s.zustand] || s.zustand}`), el('div', { class: 'mute' }, [s.druckt ? `${Math.round(s.fortschritt * 100)} %` : '', s.rest ? `noch etwa ${dauer(s.rest)}` : '', ...s.temps.slice(0, 3).map((t) => `${t.name} ${grad(t.ist)}`)].filter(Boolean).join(' · '))), el('div', { class: 'row' }, s.cfs.einheiten.flatMap((e) => e.faecher.map((f) => farbfleck(f.farbe)))), el('button', { onclick: () => go('status') }, 'Alles ansehen'))) : null);
 const zaehlerTabelle = (l) => el('table', { class: 'breit' }, l.map((w) => el('tr', {}, el('td', {}, w.name, w.faellig ? el('div', {}, el('b', { class: 'faellig' }, 'fällig')) : null), el('td', { style: { width: '35%' } }, el('div', { class: 'balken' }, el('i', { class: w.faellig ? 'r' : w.anteil > 0.8 ? 'y' : 'g', style: { width: `${Math.min(100, w.anteil * 100)}%` } }))), el('td', { class: 'mute', style: { whiteSpace: 'nowrap' } }, `${w.ist} von ${w.soll}`))));
 function detailKarten(d) {
   const tafel = (t) => el('div', { class: 'card' }, el('h3', {}, t.titel), el('dl', { class: 'werte' }, t.zeilen.map(([k, v, h]) => [el('dt', {}, k), el('dd', {}, v, h ? el('div', { class: 'small mute' }, h) : null)])));
@@ -79,7 +78,7 @@ function detailKarten(d) {
 // Höhenkarte: blau = tiefer, orange = höher als die Mitte
 function bettKarte(k) {
   const r = Math.max(Math.abs(k.min), Math.abs(k.max)) || 1; const z = (x, st = 3) => x.toLocaleString('de-DE', { minimumFractionDigits: st, maximumFractionDigits: st, signDisplay: 'exceptZero' });
-  const farbe = (v) => `color-mix(in srgb, ${v < 0 ? '#2f7fc1' : '#d9711c'} ${Math.round(Math.abs(v) / r * 85)}%, var(--soft))`;
+  const farbe = (v) => `color-mix(in srgb, ${v < 0 ? '#2f7fc1' : '#d9711c'} ${Math.round(Math.abs(v) / r * 60)}%, var(--soft))`;
   return el('div', { class: 'card' }, el('h3', {}, 'Höhenkarte des Betts'), el('div', { class: 'mute small' }, `Unterschied ${(k.max - k.min).toLocaleString('de-DE', { maximumFractionDigits: 3 })} mm, von ${z(k.min)} bis ${z(k.max)} mm. Blau liegt tiefer, Orange höher. Unten ist vorn.`),
     el('div', { class: 'karte', role: 'img', 'aria-label': `Höhenkarte, Unterschied ${(k.max - k.min).toFixed(3)} mm`, style: { gridTemplateColumns: `repeat(${k.matrix[0].length},1fr)` } }, [...k.matrix].reverse().map((zeile) => zeile.map((v) => el('span', { style: { background: farbe(v) }, title: `${z(v)} mm` }, z(v, 2))))));
 }
