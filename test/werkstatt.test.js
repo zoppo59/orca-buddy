@@ -1,13 +1,13 @@
 'use strict';
 const test = require('node:test'); const assert = require('node:assert/strict'); const fs = require('node:fs'); const path = require('node:path'); const crypto = require('node:crypto');
 const { welt } = require('./helfer'); const { moonraker, gcode, job } = require('./moonraker'); const { OrcaStore } = require('../src/core/orca');
-const { Drucker, adressen, parseGcode } = require('../src/core/drucker'); const { Waechter } = require('../src/core/waechter'); const { Werkstatt } = require('../src/core/werkstatt'); const { etiketten } = require('../src/core/etiketten'); const { runTool, alsInhalt } = require('../src/core/tools');
+const { Drucker, adressen, parseGcode } = require('../src/core/drucker'); const { details } = require('../src/core/details'); const { Waechter } = require('../src/core/waechter'); const { Werkstatt } = require('../src/core/werkstatt'); const { etiketten } = require('../src/core/etiketten'); const { runTool, alsInhalt } = require('../src/core/tools');
 
 test('Drucker: Status, Filamentfächer und Verlauf, nur Leseanfragen', async (t) => {
   const jobs = Array.from({ length: 230 }, (_, i) => job(i + 1)); jobs.push(job(999, { status: 'in_progress' }));
   const m = await moonraker({ jobs, dateien: { 'Haken.gcode': { modified: 1, text: gcode() } }, druckt: true }); t.after(m.end);
   const d = new Drucker({ kandidaten: ['http://127.0.0.1:1', m.url] }); const s = await d.status();
-  assert.deepEqual([s.druckt, s.rest, s.schicht, s.schichten], [true, 1800, 30, 120]); assert.deepEqual(s.temps.map((x) => x.name), ['Düse', 'Bett', 'Kammer']);
+  assert.deepEqual([s.druckt, s.rest, s.schicht, s.schichten], [true, 1800, 30, 120]); assert.deepEqual(s.temps.map((x) => x.name), ['Düse', 'Bett', 'Kammer', 'Steuerplatine']);
   assert.equal(s.cfs.einheiten.length, 1); assert.deepEqual(s.cfs.einheiten[0].faecher.map((f) => [f.farbe, f.typ, f.leer]), [['#FF0000', 'PLA', false], ['#00FF00', 'PETG', false], ['', '', true], ['#112233', '', false]]);
   assert.equal((await d.drucke()).length, 230); assert.equal((await d.drucke((j) => j.start_time <= 226000)).length, 5); assert.equal(await d.stunden(), 100);
   const i = await d.druckdatei('Haken.gcode'); assert.deepEqual(i.filamente.map((f) => [f.profil, f.g]), [['Mein PLA', 12.5], ['Mein PETG', 0]]); assert.deepEqual([i.werte.nozzle_temperature, i.werte.layer_height, i.prozess], ['215', '0.2', 'Mein Prozess']);
@@ -15,6 +15,14 @@ test('Drucker: Status, Filamentfächer und Verlauf, nur Leseanfragen', async (t)
   await assert.rejects(new Drucker({ kandidaten: ['http://127.0.0.1:1'] }).status(), /antwortet nicht/);
   assert.deepEqual(adressen('192.0.2.1', 'http://192.0.2.1:4408', 'file:///x'), ['http://192.0.2.1', 'http://192.0.2.1:7125', 'http://192.0.2.1:4408', 'http://192.0.2.1:4409']);
   assert.equal(parseGcode('G1 X1'), null);
+});
+test('Drucker: alle Einzelheiten lesbar, Fehlendes entfällt', async (t) => {
+  const m = await moonraker({ druckt: true, dateien: { 'Haken.gcode': { modified: 1, text: gcode() } } }); t.after(m.end); const d = await new Drucker({ kandidaten: [m.url] }).details();
+  const w = Object.fromEntries(d.teile.flatMap((x) => x.zeilen.map(([k, v]) => [k, v])));
+  assert.deepEqual([w['Position X / Y / Z'], w['Fluss am Drucker'], w['Bauteillüfter'], w['Hilfslüfter'], w.Licht, w['Automatisch nachfüllen'], w['Umgeleitete Fächer'], w['Schwingungsausgleich X / Y'], w['Steuerplatine'], w['Eingeschaltet seit'], w['Filament geladen (laut CFS)']], ['10,5 / 20,25 / 3 mm', '95 %', '50 %', '100 %', 'an', 'an', 'T1B nutzt T1C', 'EI 55,2 Hz / MZV 40 Hz', '41,2 °C', '8 Tage 2 h', 'nein']);
+  assert.deepEqual(d.wartung.map((x) => [x.name, x.ist, x.soll, x.faellig]), [['Düse wechseln', '21 kg', '20 kg', true], ['neues teil', '1', '4', false], ['Riemen spannen', '100 h', '1.000 h', false], ['Filamentmesser wechseln', '600', '100.000 Schnitte', false]]);
+  assert.deepEqual([d.karte.min, d.karte.max], [-0.05, 0.1]); assert.ok(d.roh.some((r) => r.join('|') === 'box|T1.version|1.5.3')); assert.ok(m.anfragen.every((x) => x.startsWith('GET ')));
+  const leer = details({ print_stats: { state: 'standby' } }); assert.deepEqual([leer.teile, leer.wartung, leer.karte], [[], [], null]);
 });
 const info = (g, mm = 4190) => ({ filamente: [{ profil: 'Mein PLA', typ: 'PLA', farbe: '#FF0000', g, mm, kosten: 0.5 }], werte: { layer_height: '0.2' }, prozess: 'P', maschine: 'M' });
 test('Spulen: jeder Druck zählt genau einmal, Überlauf auf die nächste, Korrektur bucht zurück', (t) => {

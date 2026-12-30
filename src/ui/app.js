@@ -17,7 +17,7 @@ function el(tag, props = {}, ...kids) {
 let toastTimer;
 function toast(t) { const b = $('#toast'); b.textContent = t; b.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => b.classList.remove('on'), 4500); }
 
-const VIEWS = { start: 'Übersicht', filament: 'Filamente', process: 'Druckprofile', machine: 'Drucker & Düsen', project: 'Projekt & Objekte', rezepte: 'Rezepte', status: 'Druckerstatus', verlauf: 'Druckverlauf', spulen: 'Spulen', wartung: 'Wartung', backups: 'Sicherungen', settings: 'Einstellungen' };
+const VIEWS = { start: 'Übersicht', filament: 'Filamente', process: 'Druckprofile', machine: 'Drucker & Düsen', project: 'Projekt & Objekte', rezepte: 'Rezepte', status: 'Drucker & CFS live', verlauf: 'Druckverlauf', spulen: 'Spulen', wartung: 'Wartung', backups: 'Sicherungen', settings: 'Einstellungen' };
 const KIND = { machine: 'Drucker/Düse', process: 'Druckprofil', filament: 'Filament' };
 const AMP = { g: 'vorhanden', y: 'geht zur Neige', r: 'leer', '': 'Bestand?' }; const AMP_NEXT = { '': 'g', g: 'y', y: 'r', r: '' };
 const QUICK = {
@@ -220,7 +220,7 @@ const RENDER = {
       for (const r of f.filter((x) => !x.inOrca && !s.befund?.some((b) => b.name === x.key))) notes.push(`„${r.name}“ steht in deiner Filamentdatenbank, das Profil „${r.key}“ gibt es in Orca aber nicht.`);
     }
     return [head('Übersicht', `OrcaSlicer ${s.orcaVersion} · ${c.filament} Filamente, ${c.process} Druckprofile und ${c.machine} Drucker angelegt`, el('button', { onclick: act(async () => { await call('reload'); await refresh(); toast('Neu eingelesen'); }) }, 'Neu einlesen'), el('button', { onclick: act(() => call('orcaStart')) }, 'Orca starten')),
-      befundKarte(s.befund || []), s.werk?.faellig.length ? el('p', { class: 'note' }, `Wartung fällig: ${s.werk.faellig.join(', ')}. `, el('button', { class: 'link', onclick: () => go('wartung') }, 'Zur Wartung')) : null,
+      druckerZeile(s.drucker), befundKarte(s.befund || []), s.werk?.faellig.length ? el('p', { class: 'note' }, `Wartung fällig: ${s.werk.faellig.join(', ')}. `, el('button', { class: 'link', onclick: () => go('wartung') }, 'Zur Wartung')) : null,
       notes.map((n) => el('p', { class: 'note' }, n)),
       s.db ? null : el('div', { class: 'card', style: { marginBottom: '16px' } }, el('h3', {}, 'Deine Filamentdatenbank'), el('div', {}, c.filament ? `Orca-Buddy kann sie aus deinen ${c.filament} gespeicherten Filamentprofilen aufbauen. Name, Hersteller, Sorte und Farbe schlägt es vor, du prüfst sie vor dem Anlegen.` : 'Du hast in Orca noch kein eigenes Filamentprofil. Lege zuerst eines aus einer Vorlage an, dann entsteht daraus deine Datenbank.'),
         el('div', { class: 'row' }, c.filament ? el('button', { class: 'pri', onclick: () => go('aufbau') }, 'Aus meinen Profilen aufbauen') : el('button', { class: 'pri', onclick: () => { S.vorlagen = true; go('filament'); } }, 'Erstes Filament anlegen'), el('button', { onclick: act(async () => { if (await call('pickDbDir')) await refresh(); }) }, 'Vorhandene verbinden'))),

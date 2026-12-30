@@ -1,6 +1,7 @@
 'use strict';
 // Liest einen Drucker mit Moonraker (steckt hinter Fluidd und Mainsail). Es gibt hier absichtlich nur Leseanfragen (GET):
 // Orca-Buddy steuert den Drucker nicht.
+const { details } = require('./details');
 const TIMEOUT = 5000; const ENDE = 160000; const ANFANG = 120000; const MAX = 3e6;
 const first = (v) => (Array.isArray(v) ? v[0] : v);
 const num = (v) => { const n = Number(first(v)); return Number.isFinite(n) && first(v) !== null && first(v) !== '' ? n : null; };
@@ -87,12 +88,24 @@ class Drucker {
     const s = (await this.get(`/printer/objects/query?${will.map(encodeURIComponent).join('&')}`)).status || {};
     const p = s.print_stats || {}; const v = s.virtual_sdcard || {}; const meta = v.cur_print_data?.metadata || {};
     const NAME = { extruder: 'Düse', heater_bed: 'Bett' };
-    const temps = fuehler.filter((o) => num(s[o]?.temperature) !== null).map((o) => ({ name: NAME[o] || (/chamber/i.test(o) ? 'Kammer' : o.replace(/^\S+ /, '').replace(/_/g, ' ')), ist: num(s[o].temperature), soll: num(s[o].target) || 0 })).filter((t, i, a) => a.findIndex((x) => x.name === t.name) === i);
+    const temps = fuehler.filter((o) => num(s[o]?.temperature) !== null).map((o) => ({ name: NAME[o] || (/chamber/i.test(o) ? 'Kammer' : /mcu_temp/.test(o) ? 'Steuerplatine' : o.replace(/^\S+ /, '').replace(/_/g, ' ')), ist: num(s[o].temperature), soll: num(s[o].target) || 0 })).filter((t, i, a) => a.findIndex((x) => x.name === t.name) === i);
     const fort = num(v.progress) ?? num(s.display_status?.progress) ?? 0; const lief = num(p.print_duration) || 0; const plan = num(meta.estimated_time);
     const druckt = p.state === 'printing' || p.state === 'paused';
     return { zustand: p.state || 'unbekannt', druckt, datei: p.filename || '', fortschritt: druckt || p.state === 'complete' ? fort : 0, gelaufen: lief,
       rest: !druckt ? null : plan && plan > lief ? plan - lief : fort > 0.02 ? Math.max(0, lief / fort - lief) : null,
       schicht: num(p.info?.current_layer) ?? num(v.layer), schichten: num(p.info?.total_layer) ?? num(v.layer_count) ?? num(meta.layer_count), temps, cfs: cfs(s.box, s.filament_rack), meldung: p.message || '' };
+  }
+
+  // Alles, was der Drucker preisgibt. In Portionen, damit die Adresszeile nicht zu lang wird.
+  async details() {
+    await this.verbinden(); this.objekte ??= (await this.get('/printer/objects/list')).objects || [];
+    const will = this.objekte.filter((o) => o !== 'configfile'); const s = {};
+    for (let i = 0; i < will.length; i += 40) Object.assign(s, (await this.get(`/printer/objects/query?${will.slice(i, i + 40).map(encodeURIComponent).join('&')}`)).status);
+    for (const [k, v] of Object.entries(s)) if (!v || (typeof v === 'object' && !Object.keys(v).length)) delete s[k];
+    const still = (p) => this.get(p).catch(() => null);
+    this.shaper ??= this.objekte.includes('configfile') ? (await still('/printer/objects/query?configfile=settings'))?.status?.configfile?.settings?.input_shaper || false : false;
+    const [info, system, prozess, summen, ordner] = await Promise.all([still('/printer/info'), still('/machine/system_info'), still('/machine/proc_stats'), still('/server/history/totals'), still('/server/files/directory?path=gcodes')]);
+    return details(s, { info, system, prozess, summen: summen?.job_totals, platte: ordner?.disk_usage, shaper: this.shaper || null });
   }
 
   // Alle beendeten Drucke, neueste zuerst; seitenweise, bis alles Bekannte erreicht ist
@@ -120,8 +133,8 @@ function cfs(box, rack) {
   const farbe = (x) => { const m = String(x ?? '').match(/^#?0?([0-9a-f]{6})$/i); return m ? `#${m[1].toUpperCase()}` : ''; };
   const typ = {}; for (const r of box?.same_material || []) if (Array.isArray(r)) for (const f of [].concat(r[2] ?? [])) typ[f] = r[3] || '';
   const einheiten = Object.entries(box || {}).filter(([k, v]) => /^T\d+$/.test(k) && v && v.state && !/^none$/i.test(v.state) && Array.isArray(v.color_value)).map(([k, v]) => ({
-    name: k.replace('T', 'CFS '), temperatur: num(v.temperature), feuchte: num(v.dry_and_humidity),
-    faecher: v.color_value.map((c, i) => { const f = 'ABCDEFGH'[i]; return { fach: f, farbe: farbe(c), typ: typ[k + f] || '', leer: !farbe(c) }; }) }));
+    name: k.replace('T', 'CFS '), temperatur: num(v.temperature), feuchte: num(v.dry_and_humidity), version: v.version && v.version !== '-1' ? String(v.version) : '',
+    faecher: v.color_value.map((c, i) => { const f = 'ABCDEFGH'[i]; return { fach: f, farbe: farbe(c), typ: typ[k + f] || '', leer: !farbe(c), hersteller: /^(unknown|none|-1)?$/i.test(String(v.vender?.[i] ?? '')) ? '' : String(v.vender[i]), restlaenge: num(v.remain_len?.[i]) > 0 ? num(v.remain_len[i]) : null }; }) }));
   const aussen = farbe(first(rack?.color_value));
   return { einheiten, aussen: aussen ? { fach: 'außen', farbe: aussen, typ: '' } : null };
 }

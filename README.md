@@ -10,7 +10,8 @@ Windows-App, die alle OrcaSlicer-Profile, die eigene Filamentdatenbank und die E
 - **Claude:** liest Profile und schlägt Werte vor. Übernehmen muss sie immer der Mensch.
 - **Profilwächter:** sichert täglich alle eigenen Profile (30 Tage) und meldet, wenn außerhalb von Orca-Buddy eines verschwindet oder sich ändert.
 - **Spulen:** Restgramm, Preis, Lagerort und Warnung. Fertige Drucke zählen die Spule in Gebrauch automatisch herunter. Etiketten mit QR-Code als PDF.
-- **Druckerstatus und Druckverlauf:** Fortschritt, Temperaturen, Filamentfächer, Verbrauch und Kosten je Druck. Dazu Bewertung „gut“ oder „schlecht“, Notiz, Foto und die Werte, mit denen gedruckt wurde.
+- **Drucker & CFS live:** Fortschritt, Temperaturen, Filamentfächer, Lüfter, Bewegung, Höhenkarte des Betts, Wartungszähler, Elektronik und auf Wunsch alle Rohwerte des Druckers.
+- **Druckverlauf:** Verbrauch und Kosten je Druck. Dazu Bewertung „gut“ oder „schlecht“, Notiz, Foto und die Werte, mit denen gedruckt wurde.
 - **Rezepte:** Drucker, Druckprofil und Filamente als feste Kombination, mit der Orca startet.
 - **Wartung:** Aufgaben nach Druckstunden oder Tagen.
 - **Sicherungen:** vor jedem Schreiben, mit einem Klick zurückzuholen.

@@ -68,10 +68,11 @@ function holeDrucker() {
 }
 async function leseStatus() {
   const d = holeDrucker();
-  try { const s = await d.status(); if (d !== drucker) return; const war = status?.druckt; status = { ...s, am: new Date().toISOString() }; statusFehler = ''; if (!s.druckt) aktiv = { datei: '', filamente: [] }; if (war && !s.druckt) setTimeout(() => sync().catch(() => {}), 5000); } catch (e) { if (d === drucker) { status = null; statusFehler = e.message; } }
+  try { const s = await d.status(); if (d !== drucker) return; const war = status?.druckt; status = { ...s, am: new Date().toISOString() }; statusFehler = ''; if (war && !s.druckt) setTimeout(() => sync().catch(() => {}), 5000); } catch (e) { if (d === drucker) { status = null; statusFehler = e.message; } }
 }
-let aktiv = { datei: '', filamente: [] };
-async function aktiveFilamente(datei) { if (aktiv.datei !== datei) aktiv = { datei, filamente: (await holeDrucker().druckdatei(datei).catch(() => null))?.filamente || [] }; return aktiv.filamente; }
+// Je Druck einmal lesen: Zustandswechsel zählt als neuer Druck, die Datei kann inzwischen ersetzt sein
+let aktiv = { key: '', filamente: [] };
+async function aktiveFilamente(datei) { const key = `${cfg.printer}|${datei}|${status?.zustand}`; if (aktiv.key !== key) aktiv = { key, filamente: (await holeDrucker().druckdatei(datei).catch(() => null))?.filamente || [] }; return aktiv.filamente; }
 // Neue Drucke übernehmen. Die Druckdatei zählt nur, wenn sie seit dem Druck nicht ersetzt wurde.
 async function sync() {
   if (abgleich.laeuft || !werk) return; const d = holeDrucker(); const w = werk; const m = modell(); const melde = (t) => { abgleich.text = t; send({ type: 'abgleich', text: t }); };
@@ -88,7 +89,7 @@ async function sync() {
       }
       if (w !== werk) return; neu += w.eintragen(teil, m); if (jobs.length > 10) melde(`Lese Druckverlauf: ${Math.min(i + 10, jobs.length)} von ${jobs.length}`);
     }
-    w.setStunden(m, await d.stunden()); if (neu) ampeln();
+    w.setStunden(m, await d.stunden()); await d.details().then((x) => w.setZaehler(m, x.wartung)).catch(() => {}); if (neu) ampeln();
   } finally { abgleich = { laeuft: false, text: '' }; send({ type: 'werkstatt', neu }); }
   return neu;
 }
@@ -116,7 +117,7 @@ const hasDb = (dir) => [HTML_K2, HTML_NEU, DB_FILE].some((f) => fs.existsSync(pa
 let newDbDir = '';
 const defaultDbDir = () => newDbDir || path.join(app.getPath('documents'), 'Orca-Buddy');
 const send = (m) => { if (win && !win.isDestroyed()) win.webContents.send('ob-event', m); };
-const toolCtx = () => ({ store: must(), db, project, schema, printer: cfg.printer, werkstatt: werk, status, foto: (k) => { const f = werk?.fotoPfad(String(k)); return f && fs.existsSync(f) ? nativeImage.createFromPath(f).resize({ width: 1000 }).toJPEG(80).toString('base64') : null; }, propose: (p) => send({ type: 'proposal', proposal: p }) });
+const toolCtx = () => ({ store: must(), db, project, schema, printer: cfg.printer, werkstatt: werk, status: status && { ...status, wartungszaehler: werk?.d.zaehler?.[modell()]?.liste || [] }, foto: (k) => { const f = werk?.fotoPfad(String(k)); return f && fs.existsSync(f) ? nativeImage.createFromPath(f).resize({ width: 1000 }).toJPEG(80).toString('base64') : null; }, propose: (p) => send({ type: 'proposal', proposal: p }) });
 const resetChat = () => { abort?.abort(); chat?.close(); chat = null; };
 const refreshDb = (note) => { if (db) { db.save(note); } };
 
@@ -124,9 +125,9 @@ const api = {
   schema: () => schema,
   async state() {
     const base = { error: loadError, orcaDir: cfg.orcaDir, dbDir: cfg.dbDir || '', printer: cfg.printer || '', favorites: cfg.favorites, version: app.getVersion(), schemaVersion: schema.orca,
-      claude: { mode: cfg.mode, model: cfg.model, models: MODELS, exe: findClaude(cfg.claudeExe), hasKey: !!cfg.key }, adresse: cfg.adressen[store ? modell() : ''] || '', running: await orcaRunning().catch(() => false), warnings: [] };
+      claude: { mode: cfg.mode, model: cfg.model, models: MODELS, exe: findClaude(cfg.claudeExe), hasKey: !!cfg.key }, drucker: status, adresse: cfg.adressen[store ? modell() : ''] || '', running: await orcaRunning().catch(() => false), warnings: [] };
     if (!store) return base;
-    return { ...base, orcaVersion: store.conf.version, warnings: store.warnings, printers: store.printers(), counts: Object.fromEntries(Object.entries(store.own).map(([k, v]) => [k, v.size])), db: !!db, befund, modell: modell(), werk: werk ? { spulen: werk.d.spulen.length, faellig: werk.wartung(modell()).filter((w) => w.faellig).map((w) => w.name) } : null, abgleich, project: project ? { ...project.view(), dirty: projectDirty } : null };
+    return { ...base, orcaVersion: store.conf.version, warnings: store.warnings, printers: store.printers(), counts: Object.fromEntries(Object.entries(store.own).map(([k, v]) => [k, v.size])), db: !!db, befund, modell: modell(), werk: werk ? { spulen: werk.d.spulen.length, faellig: [...werk.wartung(modell()), ...(werk.d.zaehler?.[modell()]?.liste || [])].filter((w) => w.faellig).map((w) => w.name) } : null, abgleich, project: project ? { ...project.view(), dirty: projectDirty } : null };
   },
   running: () => orcaRunning(),
   reload: () => { reload(); },
@@ -215,7 +216,8 @@ const api = {
       fs.writeFileSync(pdf, await b.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true })); const e = await shell.openPath(pdf); if (e) throw new Error(e); return pdf; } finally { b.destroy(); }
   },
   // Drucker und Verlauf
-  async druckerStatus() { await leseStatus(); return { status, fehler: statusFehler, adresse: drucker?.base || '', filamente: status?.druckt ? await aktiveFilamente(status.datei) : [], bild: status?.druckt ? await holeDrucker().bild(status.datei).catch(() => '') : '' }; },
+  async druckerStatus() { await leseStatus(); return { status, fehler: statusFehler, adresse: drucker?.base || '', filamente: (status?.datei ? await aktiveFilamente(status.datei) : []).map((f) => ({ ...f, name: db?.items[f.profil]?.name || f.profil, rest: werk?.bestand()[f.profil] || null })), bild: status?.datei ? await holeDrucker().bild(status.datei).catch(() => '') : '' }; },
+  druckerDetails: async () => { const d = await holeDrucker().details(); werk?.setZaehler(modell(), d.wartung); return d; },
   druckerAdresse: (a) => { const t = String(a || '').trim(); if (t && !adressen(t).length) throw new Error('Das ist keine gültige Adresse'); if (t) cfg.adressen[modell()] = t; else delete cfg.adressen[modell()]; drucker = null; status = null; saveCfg(); },
   druckerOeffnen: () => { if (drucker?.base) shell.openExternal(drucker.base); },
   sync: () => sync(),
@@ -235,7 +237,7 @@ const api = {
   rezeptWeg: (id) => mustWerk().rezeptWeg(id),
   async rezeptWaehlen(id) { const r = mustWerk().rezept(id); await needClosed(); return must().vorwaehlen(r, r.filamente.map((f) => (db.items[f]?.farbe || '').toUpperCase())); },
   // Wartung
-  wartung: () => { const w = mustWerk(); return { modell: modell(), stunden: w.stunden(modell()), vomDrucker: !!w.d.stunden[modell()], aufgaben: w.wartung(modell()) }; },
+  wartung: () => { const w = mustWerk(); return { modell: modell(), stunden: w.stunden(modell()), vomDrucker: !!w.d.stunden[modell()], aufgaben: w.wartung(modell()), zaehler: w.d.zaehler?.[modell()] || null }; },
   wartungSpeichern: (o) => mustWerk().wartungSpeichern(modell(), o),
   wartungVorschlag: () => mustWerk().wartungVorschlag(modell()),
   wartungErledigt: (id) => mustWerk().wartungErledigt(id),

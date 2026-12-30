@@ -116,6 +116,8 @@ class Werkstatt {
   // ---------- Wartung
   setStunden(modell, h) { return this.aendern((d) => { if (Math.abs((d.stunden[modell]?.h ?? -1) - h) >= 0.05) d.stunden[modell] = { h: r2(h), am: new Date().toISOString() }; }); }
   stunden(modell) { return this.d.stunden[modell]?.h ?? r2(Object.values(this.d.drucke).filter((x) => x.modell === modell).reduce((a, x) => a + x.dauer, 0) / 3600); }
+  // Zähler, die der Drucker selbst führt (nur zum Anzeigen, zurückgesetzt werden sie am Drucker)
+  setZaehler(modell, liste) { if (!liste?.length || JSON.stringify(this.d.zaehler?.[modell]?.liste) === JSON.stringify(liste)) return; this.aendern((d) => { (d.zaehler ??= {})[modell] = { am: new Date().toISOString(), liste }; }); }
   wartung(modell, jetzt = Date.now()) {
     const h = this.stunden(modell);
     return this.d.wartung.filter((w) => w.modell === modell).map((w) => {

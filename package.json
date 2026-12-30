@@ -1,7 +1,7 @@
 {
   "name": "orca-buddy",
   "productName": "Orca-Buddy",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Verwaltet OrcaSlicer-Profile, Filamentdatenbank und Projekteinstellungen, mit Claude im Gespräch",
   "main": "src/main.js",
   "author": "zoppo59",
