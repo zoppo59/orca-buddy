@@ -71,7 +71,7 @@ Die Oberfläche folgt der Windows-Einstellung.
 
 ## Einrichten
 
-1. Auf GitHub den Reiter „Actions“ öffnen, den obersten grünen Lauf anklicken und ganz unten unter „Artifacts“ `Orca-Buddy-Setup` herunterladen. ZIP entpacken und `Orca-Buddy-Setup-….exe` starten. Windows warnt vor einem unbekannten Herausgeber, weil die App nicht signiert ist (ein Zertifikat kostet Geld): „Weitere Informationen“, dann „Trotzdem ausführen“.
+1. Beim [neuesten Release](https://github.com/zoppo59/orca-buddy/releases/latest) unter „Assets“ `Orca-Buddy-Setup-….exe` herunterladen und starten. Windows warnt vor einem unbekannten Herausgeber, weil die App nicht signiert ist (ein Zertifikat kostet Geld): „Weitere Informationen“, dann „Trotzdem ausführen“.
 2. Auf der Übersicht „Aus meinen Profilen aufbauen“ wählen: Orca-Buddy schlägt aus den gespeicherten Filamentprofilen Name, Hersteller, Sorte und Farbe vor. Wer schon eine Datenbank hat, wählt „Vorhandene verbinden“.
 3. Unter „KI-Assistent“ eine KI auswählen, die Angaben eintragen und „Verbindung testen“ anklicken. Lehnt Claude Opus 5.6 eine Anfrage ab, übernimmt beim API-Schlüssel automatisch ein anderes Claude-Modell.
 
