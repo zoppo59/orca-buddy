@@ -24,6 +24,7 @@ test('Spulen: jeder Druck zählt genau einmal, Überlauf auf die nächste, Korre
   k.eintragen([{ job: j(2), info: info(20) }], 'D'); k.eintragen([{ job: j(2), info: info(20) }], 'D'); assert.equal(k.spule(a).rest, 10); assert.equal(k.druck(Werkstatt.key(j(2))).filamente[0].kosten, 0.4);
   k.eintragen([{ job: j(3), info: info(50) }], 'D'); assert.deepEqual([k.spule(a).rest, k.spule(b).rest, k.spule(b).aktiv], [0, 960, true]);
   k.eintragen([{ job: j(4, { status: 'cancelled', filament_used: 419 }), info: info(100) }], 'D'); assert.equal(k.spule(b).rest, 950, 'Abbruch anteilig');
+  k.eintragen([{ job: j(6, { filament_used: 4609 }), info: { ...info(100), filamente: [{ ...info(100).filamente[0], profil: 'X' }] } }], 'D'); assert.equal(k.druck(Werkstatt.key(j(6))).filamente[0].g, 110, 'Spülen zählt mit');
   k.zuordnen(Werkstatt.key(j(3)), 0, 'Anderes'); assert.deepEqual([k.spule(a).rest, k.spule(b).rest], [10, 990]);
   k.eintragen([{ job: j(5, { filament_used: 1000 }), info: null }], 'D'); const x = k.druck(Werkstatt.key(j(5))); assert.ok(Math.abs(x.filamente[0].g - 2.98) < 0.02); assert.equal(x.filamente[0].buchungen.length, 0);
   assert.equal(new Werkstatt(w.db).bestand()['Mein PLA'].ampel, 'g'); k.spuleWiegen(b, 300, 200); k.spuleAendern(a, { rest: 0 }); assert.equal(k.bestand()['Mein PLA'].ampel, 'y');

@@ -28,7 +28,7 @@ Windows-App, die alle OrcaSlicer-Profile, die eigene Filamentdatenbank und die E
 - Vorlagen von Orca bleiben unangetastet. Geschrieben werden nur eigene Profile und nur Werte, die von der Vorlage abweichen.
 - Die Filamentdatenbank liegt ab dem ersten Speichern in `orca-buddy-filamente.json`. Das frühere Skript `filamentprofile-html.py` danach nicht mehr starten, es würde die HTML-Seite mit altem Stand überschreiben.
 - Der Drucker braucht Moonraker (den Dienst hinter Fluidd und Mainsail). Orca-Buddy liest dort nur, gesteuert wird nichts. Die Adresse kommt aus dem Druckerprofil oder aus den Einstellungen.
-- Verbrauch und Filament stehen in der Druckdatei, die Orca erzeugt. Bei abgebrochenen Drucken ist der Verbrauch geschätzt, ab und zu wiegen hilft. Drucke vor dem Anlegen einer Spule werden nicht abgezogen.
+- Verbrauch und Filament stehen in der Druckdatei, die Orca erzeugt. Orca-Buddy gleicht sie mit der Fadenlänge ab, die der Drucker gemessen hat, damit Spülreste mitzählen. Bei abgebrochenen Drucken ist der Verbrauch geschätzt, ab und zu wiegen hilft. Drucke vor dem Anlegen einer Spule werden nicht abgezogen.
 - Spulen, Verlauf, Rezepte und Wartung liegen in `orca-buddy-werkstatt.json` neben der Filamentdatenbank, Fotos im Ordner `Druckfotos`.
 - Für ein Rezept ändert Orca-Buddy in `OrcaSlicer.conf` nur die zuletzt gewählte Kombination.
 - Zugangsdaten des Druckers gehen nicht an Claude.

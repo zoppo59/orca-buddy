@@ -78,8 +78,10 @@ class Werkstatt {
       for (const { job, info } of [...jobs].sort((a, b) => a.job.start_time - b.job.start_time)) {
         const key = Werkstatt.key(job); if (Object.hasOwn(d.drucke, key)) continue;
         const mm = Number(job.filament_used) || 0; const fertig = job.status === 'completed'; const teile = (info?.filamente || []).filter((f) => f.g > 0); const planMm = teile.reduce((a, f) => a + f.mm, 0);
-        const anteil = fertig || !planMm ? 1 : Math.min(1, mm / planMm); // abgebrochen: nach Fadenlänge anteilig geschätzt
-        const druck = { datei: job.filename, modell, start: Number(job.start_time) || 0, ende: Number(job.end_time) || Number(job.start_time) || 0, status: job.status, dauer: Number(job.print_duration) || 0, prozess: info?.prozess || '', maschine: info?.maschine || '', werte: info?.werte || {}, ergebnis: '', notiz: '', foto: '', genau: !!info && anteil === 1,
+        // Der Drucker misst die wirklich geförderte Fadenlänge, auch das Spülen beim Farbwechsel, das in der Druckdatei fehlt.
+        // Danach wird das Gewicht hochgerechnet, bei Abbruch entsprechend herunter.
+        const anteil = !planMm || (fertig && !(mm > 0)) ? 1 : fertig ? Math.min(3, Math.max(1, mm / planMm)) : Math.min(3, mm / planMm);
+        const druck = { datei: job.filename, modell, start: Number(job.start_time) || 0, ende: Number(job.end_time) || Number(job.start_time) || 0, status: job.status, dauer: Number(job.print_duration) || 0, prozess: info?.prozess || '', maschine: info?.maschine || '', werte: info?.werte || {}, ergebnis: '', notiz: '', foto: '', genau: !!info && fertig,
           filamente: teile.length ? teile.map((f) => ({ profil: f.profil, typ: f.typ, farbe: f.farbe, g: r2(f.g * anteil), kostenOrca: f.kosten ? r2(f.kosten * anteil) : null, buchungen: [] })) : mm > 0 ? [{ profil: '', typ: '', farbe: '', g: r2(gramm(mm)), kostenOrca: null, buchungen: [] }] : [] };
         for (const f of druck.filamente) this.buchen(d, druck, f);
         d.drucke[key] = druck; neu++;
