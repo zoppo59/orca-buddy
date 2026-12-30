@@ -37,9 +37,11 @@ function confTeile(dir) {
 }
 const platz = (i) => (i ? `filament_${String(i).padStart(2, '0')}` : 'filament');
 
+const innerhalb = (ordner, datei) => { const r = path.relative(path.resolve(ordner), path.resolve(datei)); return !!r && !path.isAbsolute(r) && r.split(path.sep)[0] !== '..'; };
+
 class OrcaStore {
-  constructor({ dir, backupDir, schema }) {
-    this.dir = dir; this.backupDir = backupDir; this.schema = schema.kinds; this.warnings = [];
+  constructor({ dir, backupDir, confDir, schema }) {
+    this.dir = dir; this.backupDir = backupDir; this.confDir = confDir || backupDir; this.schema = schema.kinds; this.warnings = [];
   }
 
   load() {
@@ -201,7 +203,7 @@ class OrcaStore {
     if (n > alt) for (const k of Object.keys(e)) if (/^(flush_volumes|filament_is_mixed|filament_mixed|filament_color_types)/.test(k)) delete e[k];
     e = Object.fromEntries(Object.entries(e).sort(([a], [b]) => (a < b ? -1 : 1))); j.orca_presets = j.orca_presets.map((x) => (x.machine === maschine ? e : x));
     const text = JSON.stringify(j, null, '\t'); let out = `${text}\n# MD5 checksum ${md5(text)}\n`; if (c.crlf) out = out.replace(/\n/g, '\r\n');
-    fs.mkdirSync(this.backupDir, { recursive: true }); fs.writeFileSync(path.join(this.backupDir, 'OrcaSlicer.conf.vorher'), c.raw); // enthält Zugangscodes, deshalb nur eine einzige Kopie
+    fs.mkdirSync(this.confDir, { recursive: true }); fs.writeFileSync(path.join(this.confDir, 'OrcaSlicer.conf.vorher'), c.raw); // enthält Zugangscodes, deshalb nur eine einzige Kopie und nie im gewählten Sicherungsordner
     writeAtomic(c.file, out); this.conf = readConf(this.dir); return { andereFarbe };
   }
 
@@ -232,15 +234,17 @@ class OrcaStore {
 
   backups() {
     if (!fs.existsSync(this.backupDir)) return [];
-    return fs.readdirSync(this.backupDir).sort().reverse().flatMap((d) => {
+    return fs.readdirSync(this.backupDir).filter((d) => !d.endsWith('.teil')).sort().reverse().flatMap((d) => {
       try { const j = JSON.parse(fs.readFileSync(path.join(this.backupDir, d, 'inhalt.json'), 'utf8')); return [{ id: d, date: j.date, note: j.note, files: j.items.length }]; } catch { return []; }
     });
   }
 
-  restore(id) {
+  // ordner: nur dorthin wird zurückgeschrieben. Ein Sicherungsordner in der Cloud kann Fremdes enthalten.
+  restore(id, ordner) {
     if (path.basename(id) !== id) throw new Error('Ungültige Sicherung');
     const dir = path.join(this.backupDir, id);
     const { items, note } = JSON.parse(fs.readFileSync(path.join(dir, 'inhalt.json'), 'utf8'));
+    if (ordner && !items.every((i) => ordner.some((o) => innerhalb(o, i.file)))) throw new Error('Diese Sicherung gehört zu einem anderen Ordner oder Rechner. Orca-Buddy schreibt sie deshalb nicht zurück.');
     this.backup(items.map((i) => i.file), `Stand vor dem Zurückholen von: ${note}`);
     items.forEach((it, i) => {
       if (it.there) {
@@ -332,4 +336,4 @@ function markInfo(text, state, force = false) {
   return text.replace(/^(sync_info[ \t]*=)[ \t]*([^\r\n]*)/m, (all, k, cur) => (cur.trim() && !force ? all : `${k} ${state}`));
 }
 
-module.exports = { OrcaStore, markInfo, writeAtomic, META, KINDS };
+module.exports = { innerhalb, OrcaStore, markInfo, writeAtomic, META, KINDS };

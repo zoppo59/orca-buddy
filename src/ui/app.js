@@ -168,13 +168,18 @@ function editor(src) {
   box.append(el('div', { class: 'row' }, find, el('label', {}, own, ' nur eigene Werte'), el('select', { 'aria-label': 'Umfang', onchange: (e) => { S.mode = e.target.value; paint(); } }, [['simple', 'Einfach'], ['advanced', 'Erweitert'], ['develop', 'Alles']].map(([v, t]) => el('option', { value: v, selected: S.mode === v }, t)))), tabs, body);
   paint(); return box;
 }
+// In Orca gehören zu jedem Drucker eigene Druckprofile. Der Name enthält oft die Düse, deshalb sucht man sie leicht hier.
+const springe = (kind, n) => () => { S.listFind = ''; S.sel[kind] = n; go(kind); };
+async function passende(drucker) {
+  const l = await call('passendeProfile', drucker); return el('p', { class: 'sub' }, l.length ? 'Deine Druckprofile dafür: ' : 'Für diesen Drucker hast du noch kein eigenes Druckprofil.', l.flatMap((n, i) => [i ? ' · ' : '', el('button', { class: 'link', onclick: springe('process', n) }, n)]));
+}
 async function profileEditor(kind, name) {
   const p = await call('get', kind, name); const id = pkey(kind, name);
   const src = { kind, editable: p.user, values: p.values, own: p.own, inherited: p.inherited, get pending() { return S.pending.get(id) || {}; }, change: (k, v, cur) => setPending(kind, name, k, v, cur) };
   return [head(name, p.chain.length > 1 ? `Beruht auf: ${p.chain.slice(1).map((c) => c.name + (c.missing ? ' (fehlt!)' : '')).join(' › ')}` : p.user ? 'Eigenständiges Profil ohne Vorlage' : 'Orca-Vorlage',
     el('button', { class: p.user ? '' : 'pri', onclick: () => createDlg(kind, name, p.user) }, p.user ? 'Kopieren' : 'Eigenes Profil daraus anlegen'),
     p.user ? el('button', { onclick: act(async () => { if (await call('remove', kind, name)) { S.pending.delete(id); delete S.sel[kind]; toast(`„${name}“ ist gelöscht und gesichert.`); await refresh(); } }) }, 'Löschen') : null),
-  p.user ? null : el('p', { class: 'note' }, 'Vorlagen von Orca sind schreibgeschützt. Lege ein eigenes Profil daraus an, um Werte zu ändern.'), editor(src)];
+  p.user ? null : el('p', { class: 'note' }, 'Vorlagen von Orca sind schreibgeschützt. Lege ein eigenes Profil daraus an, um Werte zu ändern.'), kind === 'machine' ? await passende(name) : null, editor(src)].filter(Boolean);
 }
 function createDlg(kind, from, copy) {
   const i = el('input', { value: copy ? `${from} - Kopie` : from.replace(/@.*$/, '').trim() + (kind === 'filament' ? ' - ' : ' – eigenes'), 'aria-label': 'Name' });
@@ -183,13 +188,16 @@ function createDlg(kind, from, copy) {
   }, true]]);
 }
 async function profiles(kind, title, sub) {
-  const all = await call('list', kind); let sel = S.sel[kind]; if (!all.some((p) => p.name === sel)) sel = S.sel[kind] = (kind === 'machine' && S.state.printer) || all[0]?.name;
+  const all = await call('list', kind); const namen = await call('eigeneNamen'); let sel = S.sel[kind]; if (!all.some((p) => p.name === sel)) sel = S.sel[kind] = (kind === 'machine' && S.state.printer) || all[0]?.name;
   const right = el('div', {}, sel ? await profileEditor(kind, sel) : el('p', { class: 'mute' }, 'Keine Profile gefunden.')); const listBox = el('div', { class: 'plist' });
   const btn = (p) => el('button', { class: p.name === sel ? 'on' : '', onclick: () => { S.sel[kind] = p.name; draw(); } }, p.name, S.pending.has(pkey(kind, p.name)) ? ' •' : '', p.compatible === false ? el('div', { class: 'small mute' }, 'passt nicht zum gewählten Drucker') : null);
   const paint = () => {
     const q = S.listFind.toLowerCase(); const l = all.filter((p) => p.name.toLowerCase().includes(q)); let parts;
     if (kind === 'machine') parts = [...new Set(l.map((p) => `${p.model}|${p.nozzle}`))].flatMap((g) => { const [m, n] = g.split('|'); return [el('h4', {}, `${m} · Düse ${n.replace('.', ',')} mm`), ...l.filter((p) => p.model === m && p.nozzle === n).map(btn)]; });
     else { const own = l.filter((p) => p.user); const sys = l.filter((p) => !p.user); parts = [el('h4', {}, `Eigene (${own.length})`), ...own.map(btn), el('h4', {}, `Vorlagen (${sys.length})`), ...sys.slice(0, q ? 100 : 40).map(btn), sys.length > 40 && !q ? el('p', { class: 'small mute' }, 'Weitere über die Suche') : null].filter(Boolean); }
+    const fremd = q ? Object.entries(namen).filter(([k]) => k !== kind).flatMap(([k, l2]) => l2.filter((n) => n.toLowerCase().includes(q)).map((n) => el('button', { onclick: springe(k, n) }, n, el('div', { class: 'small mute' }, VIEWS[k])))) : [];
+    if (fremd.length) parts.push(el('h4', {}, 'In anderen Bereichen'), ...fremd.slice(0, 20));
+    if (q && !l.length && !fremd.length) parts.push(el('p', { class: 'small mute' }, 'Kein Profil gefunden'));
     items.replaceChildren(...parts);
   };
   const items = el('div', { style: { display: 'contents' } });
@@ -216,7 +224,7 @@ async function filamentDetail(name) {
 const RENDER = {
   async filament() {
     if (S.sel.filament) return filamentDetail(S.sel.filament);
-    if (!S.state.db || S.vorlagen) return profiles('filament', 'Filamente', S.state.db ? 'Alle eigenen Filamentprofile und Vorlagen' : 'Deine Filamentdatenbank ist noch nicht verbunden (siehe Übersicht).');
+    if (!S.state.db || S.vorlagen) { const p = await profiles('filament', 'Filamente', 'Alle eigenen Filamentprofile und Vorlagen'); if (!S.state.db) p.splice(1, 0, dbKarte()); return p; }
     const rows = await call('filaments'); const n = (x) => { const v = parseFloat(x?.v); return Number.isNaN(v) ? null : v; }; const de = (x, u = '') => (n(x) === null ? '–' : String(n(x)).replace('.', ',') + u);
     const grid = el('div', { class: 'grid' });
     const card = (r) => el('div', { class: `card${r.inOrca ? '' : ' off'}` }, el('div', { class: 'row', style: { flexWrap: 'nowrap', alignItems: 'flex-start' } }, swatch(r), el('div', { class: 'grow' }, el(r.inOrca ? 'button' : 'div', { class: 't', onclick: r.inOrca ? () => { S.sel.filament = r.key; draw(); $('#main').scrollTop = 0; } : null }, r.name), el('div', {}, el('code', {}, r.key))), el('span', { class: `typ ${r.typ}` }, r.typ)),
@@ -262,7 +270,7 @@ const RENDER = {
   },
   async backups() {
     const b = await call('backups');
-    return [head('Sicherungen', 'Vor jedem Schreiben sichert Orca-Buddy die betroffenen Dateien. Zurückholen legt selbst wieder eine Sicherung an.', el('button', { onclick: act(() => call('backupFolder')) }, 'Ordner öffnen')),
+    return [head('Sicherungen', 'Vor jedem Schreiben sichert Orca-Buddy die betroffenen Dateien. Zurückholen legt selbst wieder eine Sicherung an.', el('button', { onclick: act(() => call('backupFolder')) }, 'Ordner öffnen'), el('button', { onclick: sicherWahl(true) }, 'Ordner ändern')), el('p', { class: 'sub' }, 'Ablage: ', el('code', {}, S.state.sicherung.pfad)),
       b.length ? el('table', {}, el('tr', {}, el('th', {}, 'Zeitpunkt'), el('th', {}, 'Was'), el('th', {})), b.slice(0, 200).map((x) => el('tr', {}, el('td', { style: { whiteSpace: 'nowrap' } }, new Date(x.date).toLocaleString('de-DE')), el('td', {}, x.note), el('td', {}, el('button', { onclick: () => modal('Diesen Stand zurückholen?', el('p', {}, x.note), [['Abbrechen'], ['Zurückholen', async () => { await call('restore', x.id); S.pending.clear(); await refresh(); toast('Der alte Stand ist zurück.'); }, true]]) }, 'Zurückholen'))))) : el('p', { class: 'mute' }, 'Noch keine Sicherungen. Die erste entsteht, sobald du etwas änderst.'), await tagesKarte()];
   },
 };

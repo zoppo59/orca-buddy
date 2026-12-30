@@ -2,6 +2,17 @@
 
 Die neueste Version steht oben. Die Bilder sind mit der jeweiligen Version aufgenommen und zeigen erfundene Beispieldaten.
 
+## 0.5.1 – 30.12.2026
+
+**Leichter zu finden**
+
+- Sicherungen: Orca-Buddy fragt, wo sie liegen sollen. Der Ordner lässt sich unter „Einstellungen“ und „Sicherungen“ ändern, vorhandene werden mitkopiert. Ist das Laufwerk einmal nicht da, sichert Orca-Buddy solange in den App-Ordner und trägt später nach.
+- Filamentdatenbank: Kacheln und Seiten, die sie brauchen, bieten das Einrichten gleich an. In den Einstellungen lässt sie sich aufbauen, verbinden und öffnen. Beim Verbinden genügt der übergeordnete Ordner.
+- Drucker & Düsen zeigt die eigenen Druckprofile, die zum Drucker passen. Die Profilsuche findet auch Treffer in den anderen Bereichen.
+
+![Einstellungen mit Ordnern für Filamentdatenbank und Sicherungen](docs/bilder/0.5.1-einstellungen.png)
+![Drucker mit passenden Druckprofilen](docs/bilder/0.5.1-drucker-duesen.png)
+
 ## 0.5.0 – 30.12.2026
 
 **Eigene KI und neue Oberfläche**

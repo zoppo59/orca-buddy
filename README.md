@@ -26,7 +26,7 @@ Orca-Buddy ersetzt OrcaSlicer nicht: Zerlegt und gedruckt wird weiter dort. Es s
 - **Filamente:** Karten mit Farbe, Sternen, Bestand und Notiz. Die Messwerte kommen aus Orca. Beim ersten Start baut Orca-Buddy die Sammlung auf Wunsch aus deinen gespeicherten Profilen auf.
 - **Druckprofile, Drucker und Düsen:** Schnellzugriff auf die wichtigsten Einstellungen, Suche auf Deutsch und Englisch, eigene Werte fett neben dem Wert der Vorlage.
 - **Projekt und Objekte:** öffnet eine 3MF-Datei und gibt jedem Objekt eigene Werte, zum Beispiel mehr Wände nur für einen Haken. Gespeichert wird daneben als „… (Orca-Buddy).3mf“.
-- **Profilwächter und Sicherungen:** sichert täglich alle eigenen Profile (30 Tage) und meldet, wenn außerhalb von Orca-Buddy eines verschwindet oder sich ändert. Vor jedem Schreiben entsteht eine Sicherung, die sich mit einem Klick zurückholen lässt.
+- **Profilwächter und Sicherungen:** sichert täglich alle eigenen Profile (30 Tage) und meldet, wenn außerhalb von Orca-Buddy eines verschwindet oder sich ändert. Vor jedem Schreiben entsteht eine Sicherung, die sich mit einem Klick zurückholen lässt. Den Ordner dafür wählst du selbst, zum Beispiel auf einem anderen Laufwerk.
 
 | Filamente | Eigene Werte je Objekt |
 |---|---|

@@ -8,9 +8,11 @@ const tag = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).p
 const lesen = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
 class Waechter {
-  constructor(root, store) {
+  // tageRoot: anderer Ordner für die Tagessicherungen, der letzte bekannte Stand bleibt immer bei der App
+  constructor(root, store, tageRoot) {
     this.store = store; this.dir = path.join(root, crypto.createHash('sha1').update(store.userDir).digest('hex').slice(0, 10));
     this.standDatei = path.join(this.dir, 'stand.json');
+    this.tageDir = tageRoot ? path.join(tageRoot, path.basename(this.dir)) : path.join(this.dir, 'Tage');
   }
   // Frisch von der Platte, damit auch Änderungen durch Orca selbst auffallen
   aktuell() {
@@ -45,7 +47,7 @@ class Waechter {
     return befund;
   }
   tagessicherung(files, extra) {
-    const d = path.join(this.dir, 'Tage'); const f = path.join(d, `${tag()}.json`); if (fs.existsSync(f)) return;
+    const d = this.tageDir; const f = path.join(d, `${tag()}.json`); if (fs.existsSync(f)) return;
     fs.mkdirSync(d, { recursive: true });
     const daten = {}; for (const x of extra) if (fs.existsSync(x)) daten[path.basename(x)] = fs.readFileSync(x, 'utf8');
     writeAtomic(f, JSON.stringify({ date: new Date().toISOString(), files, daten }));
@@ -60,8 +62,8 @@ class Waechter {
   }
   id(kind, name) { const p = this.store.own[kind]?.get(name); return p ? path.relative(this.store.userDir, p.file).split(path.sep).join('/') : null; }
 
-  tage() { const d = path.join(this.dir, 'Tage'); return fs.existsSync(d) ? fs.readdirSync(d).filter((x) => /^\d{4}-\d\d-\d\d\.json$/.test(x)).map((x) => x.slice(0, -5)).sort().reverse() : []; }
-  tagFiles(t) { if (!/^\d{4}-\d\d-\d\d$/.test(t)) throw new Error('Ungültiger Tag'); const j = lesen(path.join(this.dir, 'Tage', `${t}.json`)); if (!j) throw new Error('Diese Tagessicherung ist nicht lesbar'); return j.files; }
+  tage() { const d = this.tageDir; return fs.existsSync(d) ? fs.readdirSync(d).filter((x) => /^\d{4}-\d\d-\d\d\.json$/.test(x)).map((x) => x.slice(0, -5)).sort().reverse() : []; }
+  tagFiles(t) { if (!/^\d{4}-\d\d-\d\d$/.test(t)) throw new Error('Ungültiger Tag'); const j = lesen(path.join(this.tageDir, `${t}.json`)); if (!j) throw new Error('Diese Tagessicherung ist nicht lesbar'); return j.files; }
   tagVergleich(t) { return Waechter.vergleich(this.tagFiles(t), this.aktuell()); }
 
   // Ein Profil aus dem letzten bekannten Stand oder einer Tagessicherung zurückholen

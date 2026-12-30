@@ -4,12 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
-const { OrcaStore, writeAtomic } = require('./core/orca');
+const { OrcaStore, writeAtomic, innerhalb } = require('./core/orca');
 const { FilamentDb, HTML_K2, HTML_NEU, DATA: DB_FILE } = require('./core/filamentdb');
 const { Project } = require('./core/project');
 const { runTool } = require('./core/tools');
 const { Drucker, adressen } = require('./core/drucker');
 const { Waechter } = require('./core/waechter');
+const { ablage, nachtragen, erreichbar } = require('./core/ablage');
 const { Werkstatt, DATEI: WERK_FILE } = require('./core/werkstatt');
 const { etiketten, FORMATE } = require('./core/etiketten');
 const { ApiChat, CodeChat, findClaude } = require('./core/claude');
@@ -34,9 +35,21 @@ function loadCfg() {
 }
 function saveCfg() { fs.mkdirSync(path.dirname(cfgFile()), { recursive: true }); writeAtomic(cfgFile(), JSON.stringify(cfg, null, 1)); }
 
+// Sicherungen: im App-Ordner oder dort, wo der Mensch sie haben will. sicherDir fehlt = noch nicht gefragt, '' = App-Ordner
+let ort = null;
+const appOrt = () => app.getPath('userData');
+const tageRoot = (o) => o.tage || path.join(appOrt(), 'Waechter');
+function tageKopieren(von, nach) {
+  const a = tageRoot(von); const b = tageRoot(nach); if (a === b || !fs.existsSync(a)) return;
+  for (const h of fs.readdirSync(a)) { const q = von.tage ? path.join(a, h) : path.join(a, h, 'Tage'); if (fs.existsSync(q)) nachtragen(q, nach.tage ? path.join(b, h) : path.join(b, h, 'Tage')); }
+}
+const umziehen = (von, nach) => { nachtragen(von.sicherungen, nach.sicherungen); tageKopieren(von, nach); };
 function reload() {
+  ort = ablage(appOrt(), cfg.sicherDir); const ortWarnung = [];
+  if (ort.fehlt) { ortWarnung.push(`Dein Ordner für Sicherungen ist nicht erreichbar: ${cfg.sicherDir}. Bis er wieder da ist, sichert Orca-Buddy in den App-Ordner.`); if (!cfg.nachtrag) { cfg.nachtrag = true; saveCfg(); } }
+  else if (cfg.sicherDir && cfg.nachtrag) try { umziehen(ablage(appOrt(), ''), ort); delete cfg.nachtrag; saveCfg(); } catch (e) { ortWarnung.push(`Sicherungen aus dem App-Ordner ließen sich nicht nachtragen: ${e.message}`); }
   loadError = ''; store = null; db = null; waechter = null; befund = []; werk = null; drucker = null; status = null;
-  try { store = new OrcaStore({ dir: cfg.orcaDir, backupDir: path.join(app.getPath('userData'), 'Sicherungen'), schema }).load(); } catch (e) {
+  try { store = new OrcaStore({ dir: cfg.orcaDir, backupDir: ort.sicherungen, confDir: path.join(appOrt(), 'Sicherungen'), schema }).load(); store.warnings.push(...ortWarnung); } catch (e) {
     loadError = `Die Orca-Daten unter „${cfg.orcaDir}“ lassen sich nicht lesen: ${e.message}`; return;
   }
   if (cfg.dbDir && !fs.existsSync(cfg.dbDir)) store.warnings.push(`Der Ordner deiner Filamentdatenbank ist nicht erreichbar: ${cfg.dbDir}`);
@@ -49,7 +62,7 @@ function ladeWerk() { werk = null; if (db) try { werk = new Werkstatt(db.dir); a
 // Profilwächter: Fehler hier dürfen den Start nicht verhindern
 function wache() {
   if (!store) return;
-  try { waechter ??= new Waechter(path.join(app.getPath('userData'), 'Waechter'), store); befund = waechter.pruefen(db ? [DB_FILE, WERK_FILE].map((f) => path.join(db.dir, f)) : []); } catch (e) { waechter = null; store.warnings.push(`Der Profilwächter kann gerade nicht prüfen: ${e.message}`); }
+  try { waechter ??= new Waechter(path.join(app.getPath('userData'), 'Waechter'), store, ort.tage); befund = waechter.pruefen(db ? [DB_FILE, WERK_FILE].map((f) => path.join(db.dir, f)) : []); } catch (e) { waechter = null; store.warnings.push(`Der Profilwächter kann gerade nicht prüfen: ${e.message}`); }
 }
 // Nach eigenem Schreiben: nur die selbst geänderten Profile gelten als bekannt
 function eigene(liste, fn) { const ids = liste.map(([k, n]) => waechter?.id(k, n)); const r = fn(); if (waechter) { ids.push(...liste.map(([k, n]) => waechter.id(k, n))); waechter.annehmen([...new Set(ids.filter(Boolean))]); wache(); } return r; }
@@ -116,6 +129,8 @@ async function orcaExe() {
 const must = () => { if (!store) throw new Error(loadError || 'Orca-Daten sind nicht geladen'); return store; };
 const mustDb = () => { if (!db) throw new Error('Wähle zuerst den Ordner deiner Filamentdatenbank'); return db; };
 const hasDb = (dir) => [HTML_K2, HTML_NEU, DB_FILE].some((f) => fs.existsSync(path.join(dir, f)));
+// Auch eine Ebene tiefer suchen, falls der übergeordnete Ordner gewählt wurde
+const findDb = (dir) => { if (hasDb(dir)) return [dir]; try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name)).filter(hasDb); } catch { return []; } };
 let newDbDir = '';
 const defaultDbDir = () => newDbDir || path.join(app.getPath('documents'), 'Orca-Buddy');
 const send = (m) => { if (win && !win.isDestroyed()) win.webContents.send('ob-event', m); };
@@ -155,7 +170,7 @@ const refreshDb = (note) => { if (db) { db.save(note); } };
 const api = {
   schema: () => schema,
   async state() {
-    const base = { error: loadError, orcaDir: cfg.orcaDir, dbDir: cfg.dbDir || '', printer: cfg.printer || '', favorites: cfg.favorites, version: app.getVersion(), schemaVersion: schema.orca,
+    const base = { error: loadError, orcaDir: cfg.orcaDir, dbDir: cfg.dbDir || '', sicherung: { pfad: ort.pfad, gewaehlt: !!cfg.sicherDir, gefragt: cfg.sicherDir !== undefined }, printer: cfg.printer || '', favorites: cfg.favorites, version: app.getVersion(), schemaVersion: schema.orca,
       ki: { mode: cfg.mode, name: kiName(), modell: ANBIETER[cfg.mode] ? dienstInfo(cfg.mode).model : MODELS[cfg.model].replace(/ \(.*/, ''), bereit: kiBereit(), lokal: !!ANBIETER[cfg.mode]?.lokal, model: cfg.model, models: MODELS, exe: findClaude(cfg.claudeExe), hasKey: !!cfg.key, dienste: Object.keys(ANBIETER).map(dienstInfo), mcp: { an: !!mcp, port: mcp?.port, fehler: mcpFehler, zuletzt: mcpZuletzt } }, drucker: status, druckerFehler: statusFehler, adresse: cfg.adressen[store ? modell() : ''] || '', running: await orcaRunning().catch(() => false), warnings: [] };
     if (!store) return base;
     return { ...base, orcaVersion: store.conf.version, warnings: store.warnings, printers: store.printers(), counts: Object.fromEntries(Object.entries(store.own).map(([k, v]) => [k, v.size])), db: !!db, befund, modell: modell(), werk: werk ? { spulen: werk.d.spulen.length, gramm: werk.d.spulen.reduce((n, x) => n + x.rest, 0), drucke: Object.keys(werk.d.drucke).length, letzter: Object.values(werk.d.drucke).reduce((l, x) => (!l || x.start > l.start ? { start: x.start, datei: x.datei, status: x.status } : l), null), rezepte: werk.d.rezepte.length, faellig: [...werk.wartung(modell()), ...(werk.d.zaehler?.[modell()]?.liste || [])].filter((w) => w.faellig).map((w) => w.name) } : null, abgleich, project: project ? { ...project.view(), dirty: projectDirty } : null };
@@ -182,8 +197,10 @@ const api = {
   async pickDbDir() {
     const r = await dialog.showOpenDialog(win, { title: 'Ordner deiner vorhandenen Filamentdatenbank wählen', properties: ['openDirectory'], defaultPath: cfg.dbDir });
     if (r.canceled) return false;
-    if (!hasDb(r.filePaths[0])) throw new Error('In diesem Ordner liegt keine Filamentdatenbank. Mit „Aus meinen Profilen aufbauen“ legst du eine neue an.');
-    cfg.dbDir = r.filePaths[0]; saveCfg(); reload(); return true;
+    const da = findDb(r.filePaths[0]);
+    if (!da.length) throw new Error('In diesem Ordner liegt keine Filamentdatenbank. Mit „Aus meinen Profilen aufbauen“ legst du eine neue an.');
+    if (da.length > 1) throw new Error(`Dort gibt es mehrere Filamentdatenbanken. Wähle den genauen Ordner: ${da.join(' oder ')}`);
+    cfg.dbDir = da[0]; saveCfg(); reload(); return true;
   },
   // Startassistent: erst nur Vorschläge, geschrieben wird mit dbCreate
   dbDraft: () => { const d = db || new FilamentDb(defaultDbDir(), must(), DATA); d.items ||= {}; return { neu: !db, dir: d.dir, rows: d.missing().map((n) => d.row(n)) }; },
@@ -224,7 +241,7 @@ const api = {
     return false;
   },
   backups: () => must().backups(),
-  async restore(id) { await needClosed(); wache(); const alt = new Set(befund.map((b) => b.id)); must().restore(id); reload(); waechter?.annehmen(befund.map((b) => b.id).filter((x) => !alt.has(x))); wache(); },
+  async restore(id) { await needClosed(); wache(); const alt = new Set(befund.map((b) => b.id)); must().restore(id, [cfg.orcaDir, cfg.dbDir].filter(Boolean)); reload(); waechter?.annehmen(befund.map((b) => b.id).filter((x) => !alt.has(x))); wache(); },
   // Profilwächter
   wache: () => { wache(); return befund; },
   waechterOk: (ids) => { waechter?.annehmen(ids); wache(); },
@@ -273,7 +290,22 @@ const api = {
   wartungVorschlag: () => mustWerk().wartungVorschlag(modell()),
   wartungErledigt: (id) => mustWerk().wartungErledigt(id),
   wartungWeg: (id) => mustWerk().wartungWeg(id),
-  backupFolder: () => shell.openPath(must().backupDir),
+  async backupFolder() { fs.mkdirSync(ort.pfad, { recursive: true }); const e = await shell.openPath(ort.pfad); if (e) throw new Error(e); },
+  // neu: true = Ordner auswählen, false = App-Ordner benutzen. Vorhandene Sicherungen werden kopiert, nichts wird gelöscht.
+  async sicherOrdner(neu) {
+    let dir = '';
+    if (neu) {
+      const r = await dialog.showOpenDialog(win, { title: 'Wo sollen die Sicherungen liegen?', buttonLabel: 'Hier sichern', properties: ['openDirectory', 'createDirectory'], defaultPath: cfg.sicherDir || app.getPath('documents') });
+      if (r.canceled) return false; dir = r.filePaths[0];
+      if (path.resolve(dir) === path.resolve(cfg.orcaDir) || innerhalb(cfg.orcaDir, dir)) throw new Error('Bitte wähle einen Ordner außerhalb der Orca-Daten, sonst gehen Sicherung und Original zusammen verloren.');
+      if (!erreichbar(dir)) throw new Error('In diesen Ordner darf Orca-Buddy nicht schreiben.');
+    }
+    const nach = ablage(appOrt(), dir); if (nach.fehlt) throw new Error('Dieser Ordner ist nicht erreichbar.');
+    umziehen(ort, nach); cfg.sicherDir = dir; delete cfg.nachtrag; saveCfg(); reload(); return true;
+  },
+  eigeneNamen: () => Object.fromEntries(Object.entries(must().own).map(([k, m]) => [k, [...m.keys()]])),
+  passendeProfile: (drucker) => must().list('process', String(drucker)).filter((p) => p.user && p.compatible).map((p) => p.name),
+  openDbDir: async () => { const e = await shell.openPath(mustDb().dir); if (e) throw new Error(e); },
   setClaude(o) {
     if (['api', 'code'].includes(o.mode) || ANBIETER[o.mode]) cfg.mode = o.mode;
     if (MODELS[o.model]) cfg.model = o.model;

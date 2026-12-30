@@ -7,7 +7,7 @@ const grad = (n) => `${Math.round(n)} °C`;
 const kurz = (f) => f.replace(/^.*\//, '').replace(/\.gcode$/i, '');
 const feld = (t, node) => el('label', {}, t, node);
 const farbfleck = (farbe) => el('span', { class: 'sw s', style: farbe ? { background: farbe } : {}, title: farbe || 'Farbe unbekannt' });
-const ohneDb = (t) => [head(t, 'Spulen und Druckverlauf werden neben deiner Filamentdatenbank gespeichert. Lege sie zuerst an.'), el('button', { class: 'pri', onclick: () => go('start') }, 'Zur Übersicht')];
+const ohneDb = (t) => [head(t, 'Wird neben deiner Filamentdatenbank gespeichert. Richte sie zuerst ein.'), dbKarte()];
 const jaNein = (titel, frage, knopf, fn) => modal(titel, el('p', {}, frage), [['Abbrechen'], [knopf, fn, true]]);
 
 // Meldungen aus dem Hintergrund: nur neu zeichnen, wenn gerade niemand etwas eintippt
