@@ -2,6 +2,17 @@
 
 Orca-Buddy ist eine Beta, also noch nicht ausgereift. Die neueste Version steht oben. Die Bilder sind mit der jeweiligen Version aufgenommen und zeigen erfundene Beispieldaten.
 
+## 0.5.4 – 02.01.2027
+
+**Filterknöpfe in der Filamentdatenbank**
+
+- Knöpfe für Sorte, Hersteller und Bestand, wie auf der HTML-Seite. Alle Filter lassen sich verbinden.
+- Farbfilter mit Farbwähler: Farbe aussuchen, und Orca-Buddy zeigt die ähnlichsten Filamente zuerst. Wie ähnlich sie sein müssen, stellst du in drei Stufen ein.
+- Ein Klick auf den Farbpunkt einer Karte zeigt Filamente in ähnlicher Farbe.
+- Sortieren per Knopf, jetzt auch nach Sorte, PA und Bestand. Noch einmal klicken dreht die Richtung um.
+
+![Filamente nach Farbe gefiltert](docs/bilder/0.5.4-filter.png)
+
 ## 0.5.3 – 30.12.2026
 
 **Fremde Profile entfernen**

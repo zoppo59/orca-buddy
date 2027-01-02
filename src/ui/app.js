@@ -25,7 +25,7 @@ const QUICK = {
   filament: ['nozzle_temperature', 'nozzle_temperature_initial_layer', 'textured_plate_temp', 'textured_plate_temp_initial_layer', 'filament_flow_ratio', 'enable_pressure_advance', 'pressure_advance', 'filament_max_volumetric_speed', 'fan_min_speed', 'fan_max_speed', 'additional_cooling_fan_speed', 'slow_down_layer_time', 'filament_retraction_length', 'filament_retraction_speed', 'filament_z_hop', 'filament_z_hop_types', 'filament_retract_lift_enforce', 'filament_cost', 'filament_density', 'chamber_temperature'],
   machine: ['nozzle_diameter', 'nozzle_type', 'min_layer_height', 'max_layer_height', 'z_offset', 'retraction_length', 'retraction_speed', 'deretraction_speed', 'z_hop', 'z_hop_types', 'print_host', 'printable_height', 'machine_max_acceleration_x', 'machine_max_acceleration_y', 'machine_max_speed_x', 'machine_max_speed_y'],
 };
-const S = { view: 'start', state: null, schema: null, sel: {}, pending: new Map(), tab: {}, mode: 'advanced', ownOnly: false, find: '', listFind: '', object: null, sort: 'db', stock: 'all' };
+const S = { view: 'start', state: null, schema: null, sel: {}, pending: new Map(), tab: {}, mode: 'advanced', ownOnly: false, find: '', listFind: '', object: null, fil: Filter.LEER() };
 
 const isStr = (d) => /^coStrings?$/.test(d.type);
 const text = (d, v) => (v === undefined || v === null ? '' : Array.isArray(v) ? v.join(isStr(d) ? '\n' : '; ') : String(v));
@@ -228,23 +228,56 @@ async function filamentDetail(name) {
   }
   parts.push(await profileEditor('filament', name)); return parts;
 }
+// Knöpfe zum Sortieren und Filtern wie auf der HTML-Seite, dazu der Farbfilter mit Farbwähler
+function filterLeiste(rows, paint) {
+  const werte = (k) => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de')); const typen = werte('typ').sort((a, b) => (b === 'PLA') - (a === 'PLA') || (b === 'PETG') - (a === 'PETG')); const marken = werte('hersteller');
+  const f = S.fil; if (f.typ !== 'all' && !typen.includes(f.typ)) f.typ = 'all'; if (f.vendor !== 'all' && !marken.includes(f.vendor)) f.vendor = 'all';
+  // Die Knöpfe werden neu gezeichnet: Tastaturfokus auf demselben Platz halten
+  const setze = (x) => {
+    const g = document.activeElement?.closest('.freihe'); const i = g ? [...g.querySelectorAll('button')].indexOf(document.activeElement) : -1; const t = g?.getAttribute('aria-label');
+    S.fil = { ...S.fil, ...x }; male(); paint(); if (i >= 0) { const b = [...node.querySelectorAll('.freihe')].find((y) => y.getAttribute('aria-label') === t)?.querySelectorAll('button'); b?.[Math.min(i, b.length - 1)]?.focus(); }
+  };
+  const knopf = (an, text, fn, mehr = {}) => el('button', { class: `fk${an ? ' on' : ''}`, 'aria-pressed': String(!!an), onclick: fn, ...mehr }, text);
+  const reihe = (titel, ...k) => el('div', { class: 'freihe', role: 'group', 'aria-label': titel }, el('span', { class: 'ft' }, titel), el('div', { class: 'fks' }, k));
+  const wahl = (titel, k, liste) => (liste.length > 1 ? reihe(titel, knopf(S.fil[k] === 'all', 'Alle', () => setze({ [k]: 'all' })), liste.map(([v, t]) => knopf(S.fil[k] === v, t, () => setze({ [k]: v })))) : null);
+  const punkt = (c, t) => [el('span', { class: 'dot', style: { background: c } }), t];
+  // Das Farbfeld bleibt beim Neuzeichnen stehen, sonst schlösse sich der Farbwähler
+  const farbe = el('input', { type: 'color', id: 'f-wahl', value: S.fil.farbe || '#c62828', oninput: (e) => { S.fil.farbe = e.target.value; male(); paint(); } });
+  const label = el('label', { class: 'fk farbwahl', htmlFor: 'f-wahl' }, farbe, el('span', {}, 'Farbe wählen')); const alle = el('span', {}); const naehe = el('div', { class: 'fks' });
+  const maleFarbe = () => {
+    const c = S.fil.farbe; if (c) farbe.value = c; farbe.classList.toggle('leer', !c); label.classList.toggle('on', !!c); alle.replaceChildren(knopf(!c, 'Alle', () => setze({ farbe: '' })));
+    naehe.replaceChildren(...(c ? Object.entries(Filter.NAEHE).map(([k, [t]]) => knopf(S.fil.naehe === k, t, () => setze({ naehe: k }))) : []));
+  };
+  const oben = el('div', { class: 'freihen' }); const farbReihe = reihe('Farbe', alle, label, naehe); const node = el('div', { class: 'filter' }, oben, farbReihe);
+  const male = () => {
+    maleFarbe(); const s = S.fil.sort; const ohne = () => setze({ sort: '', dir: 1 });
+    oben.replaceChildren(...[reihe('Sortieren', knopf(!s, S.fil.farbe ? 'Farbähnlichkeit' : 'Meine Reihenfolge', ohne), Object.entries(Filter.SORT).map(([k, [t]]) => knopf(s === k, s === k ? `${t} ${S.fil.dir > 0 ? '↑' : '↓'}` : t, () => setze(Filter.sortKlick(S.fil, k)), { title: 'Noch einmal klicken dreht die Richtung um', oncontextmenu: (e) => { e.preventDefault(); if (s === k) ohne(); } }))),
+      wahl('Sorte', 'typ', typen.map((t) => [t, punkt(t === 'PETG' ? 'var(--petg)' : t === 'PLA' ? 'var(--pla)' : 'var(--mute)', t)])), wahl('Hersteller', 'vendor', marken.map((m) => [m, m])),
+      wahl('Bestand', 'stock', [['g', punkt('var(--g)', 'vorhanden')], ['y', punkt('var(--y)', 'geht zur Neige')], ['r', punkt('var(--r)', 'leer')], ...(rows.some((r) => !Filter.bestandVon(r)) ? [['', 'nicht notiert']] : [])])].filter(Boolean));
+  };
+  farbWahl = (c) => setze({ farbe: c }); male(); return { node, male };
+}
+let farbWahl = () => {};
 const RENDER = {
   async filament() {
     if (S.sel.filament) return filamentDetail(S.sel.filament);
     if (!S.state.db || S.vorlagen) { const p = await profiles('filament', 'Filamente', 'Alle eigenen Filamentprofile und Vorlagen'); if (!S.state.db) p.splice(1, 0, dbKarte()); return p; }
     const rows = await call('filaments'); const n = (x) => { const v = parseFloat(x?.v); return Number.isNaN(v) ? null : v; }; const de = (x, u = '') => (n(x) === null ? '–' : String(n(x)).replace('.', ',') + u);
     const grid = el('div', { class: 'grid' });
-    const card = (r) => el('div', { class: `card${r.inOrca ? '' : ' off'}` }, el('div', { class: 'row', style: { flexWrap: 'nowrap', alignItems: 'flex-start' } }, swatch(r), el('div', { class: 'grow' }, el(r.inOrca ? 'button' : 'div', { class: 't', onclick: r.inOrca ? () => { S.sel.filament = r.key; draw(); $('#main').scrollTop = 0; } : null }, r.name), el('div', {}, el('code', {}, r.key))), el('span', { class: `typ ${r.typ}` }, r.typ)),
+    const card = (r) => el('div', { class: `card${r.inOrca ? '' : ' off'}` }, el('div', { class: 'row', style: { flexWrap: 'nowrap', alignItems: 'flex-start' } }, r.farbe ? el('button', { class: 'sw', style: { background: r.farbe }, title: 'Filamente in ähnlicher Farbe zeigen', 'aria-label': `Filamente in ähnlicher Farbe wie ${r.name} zeigen`, onclick: () => { farbWahl(r.farbe); $('#main').scrollTop = 0; } }) : swatch(r), el('div', { class: 'grow' }, el(r.inOrca ? 'button' : 'div', { class: 't', onclick: r.inOrca ? () => { S.sel.filament = r.key; draw(); $('#main').scrollTop = 0; } : null }, r.name), el('div', {}, el('code', {}, r.key))), el('span', { class: `typ ${r.typ}` }, r.typ)),
       r.inOrca ? el('div', { class: 'core' }, [['Düse', r.w.t, ' °C'], ['Fluss', r.w.flow, ''], ['PA', r.w.pa, ''], ['mm³/s', r.w.vol, '']].map(([t, w, u]) => el('div', {}, el('span', {}, t), el('b', { class: w.own ? '' : 'tpl', title: w.own ? 'eigener Wert' : 'aus der Vorlage' }, de(w, u)))))
         : el('div', { class: 'row' }, el('span', { class: 'mute grow' }, 'Kein Profil in Orca'), el('button', { onclick: () => modal('Eintrag entfernen?', el('p', {}, `„${r.name}“ verschwindet aus der Filamentdatenbank. Eine Sicherung wird angelegt.`), [['Abbrechen'], ['Entfernen', async () => { await call('filamentForget', r.key); await draw(); }, true]]) }, 'Entfernen')),
       r.notiz ? el('div', { class: 'small mute' }, r.notiz) : null, el('div', { class: 'row', style: { justifyContent: 'space-between', marginTop: 'auto' } }, stars(r), el('span', { class: 'small mute' }, r.stand), amp(r)));
-    const SORT = { db: ['Meine Reihenfolge', () => 0], name: ['Name', (a, b) => a.name.localeCompare(b.name, 'de')], vendor: ['Hersteller', (a, b) => a.hersteller.localeCompare(b.hersteller, 'de') || a.name.localeCompare(b.name, 'de')], t: ['Düsentemperatur', (a, b) => (n(a.w.t) ?? 1e9) - (n(b.w.t) ?? 1e9)], flow: ['Fluss', (a, b) => (n(a.w.flow) ?? 1e9) - (n(b.w.flow) ?? 1e9)], vol: ['Volumen', (a, b) => (n(b.w.vol) ?? -1) - (n(a.w.vol) ?? -1)], s: ['Sterne', (a, b) => b.sterne - a.sterne] };
-    const paint = () => { const q = S.listFind.toLowerCase(); grid.replaceChildren(...rows.filter((r) => `${r.name} ${r.key} ${r.typ} ${r.sorte} ${r.hersteller}`.toLowerCase().includes(q) && (S.stock === 'all' || r.bestand === S.stock)).sort(SORT[S.sort][1]).map(card)); };
+    const zahl = el('p', { class: 'small mute', role: 'status', style: { margin: '0 0 10px' } });
+    const paint = () => {
+      const { rows: l, ohneFarbe } = Filter.filtern(rows, S.fil, S.listFind);
+      zahl.textContent = `${l.length === rows.length ? `${rows.length} Filamente` : `${l.length} von ${rows.length} Filamenten`}${ohneFarbe ? ` · ${ohneFarbe} ohne notierte Farbe ausgeblendet` : ''}`;
+      grid.replaceChildren(...(l.length ? l.map(card) : [el('p', { class: 'mute' }, S.fil.farbe ? 'Kein Filament in dieser Farbe. Wähle „entfernt ähnlich“ oder einen anderen Filter.' : 'Kein Filament passt zu diesen Filtern.')]));
+    };
+    const leiste = filterLeiste(rows, paint); const suche = el('input', { type: 'search', class: 'grow', placeholder: 'Name, Sorte, PLA, PETG …', 'aria-label': 'Filament suchen', value: S.listFind, oninput: (e) => { S.listFind = e.target.value; paint(); } });
     paint();
     return [head('Filamente', 'Messwerte kommen aus Orca, der Rest aus deiner Filamentdatenbank. Fett = eigener Wert, grau = aus der Vorlage.', el('button', { onclick: act(() => call('openHtml')) }, 'HTML-Seite öffnen'), el('button', { class: 'pri', onclick: () => { S.vorlagen = true; draw(); } }, 'Neues Filament')),
-      el('div', { class: 'row', style: { marginBottom: '14px' } }, el('input', { type: 'search', class: 'grow', placeholder: 'Name, Sorte, PLA, PETG …', 'aria-label': 'Filament suchen', value: S.listFind, oninput: (e) => { S.listFind = e.target.value; paint(); } }),
-        el('select', { 'aria-label': 'Bestand', onchange: (e) => { S.stock = e.target.value; paint(); } }, [['all', 'Jeder Bestand'], ['g', 'vorhanden'], ['y', 'geht zur Neige'], ['r', 'leer'], ['', 'nicht notiert']].map(([v, t]) => el('option', { value: v, selected: v === S.stock }, t))),
-        el('select', { 'aria-label': 'Sortierung', onchange: (e) => { S.sort = e.target.value; paint(); } }, Object.entries(SORT).map(([v, t]) => el('option', { value: v, selected: v === S.sort }, `Sortiert: ${t[0]}`)))), grid];
+      el('div', { class: 'row', style: { marginBottom: '10px' } }, suche, el('button', { onclick: () => { S.fil = Filter.LEER(); S.listFind = suche.value = ''; leiste.male(); paint(); } }, 'Zurücksetzen')), leiste.node, zahl, grid];
   },
   async aufbau() {
     const d = await call('dbDraft'); const rows = d.rows; const de = (x) => String(x?.v ?? '').replace('.', ',') || '–';
