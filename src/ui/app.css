@@ -133,8 +133,8 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}.roh{width:100%;mar
 .beta{font-size:12px;line-height:16px;font-weight:600;background:var(--warn-soft);color:var(--warn);border-radius:8px;padding:2px 8px;vertical-align:3px}
 .ankreuz{display:flex;gap:8px;align-items:flex-start;margin:12px 0}.ankreuz input{margin:3px 0 0}
 /* Filterknöpfe der Filamentdatenbank */
-.filter,.freihen{display:flex;flex-direction:column;gap:8px}.filter{margin-bottom:12px}
+.freihen{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
 .freihe{display:flex;gap:8px;align-items:baseline}.ft{width:76px;flex:none;font-size:12px;color:var(--mute)}.fks{display:flex;flex-wrap:wrap;gap:6px}
 .fk{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;min-height:28px;border-radius:14px;font-size:13px}.fk.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}.fk .dot{margin:0}
-label.fk{border:1px solid var(--line);background:var(--paper);cursor:pointer}label.fk:hover{border-color:var(--mute)}label.fk.on{background:var(--ink)}.farbwahl input{width:28px;min-height:18px;height:18px;padding:0;border:0;background:none;cursor:pointer}
-button.sw{min-height:0;padding:0;cursor:pointer}
+label.sw{position:relative;display:grid;place-items:center;cursor:pointer;color:var(--mute);font-weight:600}label.sw:hover{box-shadow:0 0 0 2px var(--mute)}label.sw:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+label.sw input{position:absolute;inset:0;width:100%;height:100%;min-height:0;padding:0;border:0;opacity:0;cursor:pointer}

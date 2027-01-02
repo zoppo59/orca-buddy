@@ -2,6 +2,15 @@
 
 Orca-Buddy ist eine Beta, also noch nicht ausgereift. Die neueste Version steht oben. Die Bilder sind mit der jeweiligen Version aufgenommen und zeigen erfundene Beispieldaten.
 
+## 0.5.5 – 02.01.2027
+
+**Farbe direkt auf der Karte ändern**
+
+- Ein Klick auf den Farbpunkt eines Filaments öffnet den Farbwähler. Die neue Farbe wird sofort gespeichert.
+- Der Farbfilter aus 0.5.4 ist wieder weg, er war zu umständlich. Die Knöpfe für Sorte, Hersteller und Bestand bleiben.
+
+![Filamente mit Filterknöpfen und Farbpunkten](docs/bilder/0.5.5-filamente.png)
+
 ## 0.5.4 – 02.01.2027
 
 **Filterknöpfe in der Filamentdatenbank**
